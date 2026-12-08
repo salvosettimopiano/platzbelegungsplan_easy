@@ -5,7 +5,7 @@
 // =============================================================
 
 // Name des Platzes / Vereins (wird oben in der App angezeigt)
-export const PLATZ_NAME = "Kunstrasenplatz";
+export const PLATZ_NAME = "TSV Dettingen/Erms · Kunstrasenplatz";
 
 // Mannschaften – einfach Namen hinzufügen, löschen oder umbenennen
 export const TEAMS = [

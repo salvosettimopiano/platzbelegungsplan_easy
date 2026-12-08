@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="public/logo.svg" width="110" alt="Platzbelegungsplan Logo" />
+  <img src="public/logo.svg" width="110" alt="TSV Dettingen/Erms" />
 </p>
 
 <h1 align="center">Platzbelegungsplan</h1>
 
-<p align="center">Kleine Web-App fürs Smartphone, um den <b>Kunstrasenplatz</b> zu buchen.<br/>
+<p align="center">Kleine Web-App fürs Smartphone, um den <b>Kunstrasenplatz des TSV Dettingen/Erms</b> zu buchen.<br/>
 Man sieht im Kalender auf einen Blick, wer wann auf dem Platz ist.</p>
 
 <p align="center">
