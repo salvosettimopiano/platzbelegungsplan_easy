@@ -1,5 +1,5 @@
-import { PLATZ_NAME, TEAMS, TYPES, SLOT_MINUTES, MAX_REPEAT_WEEKS } from "./config.js";
-import { toMin, toTime, parseDate, addDays, isWeekend, hoursFor } from "./shared.js";
+import { PLATZ_NAME, TYPES, SLOT_MINUTES, MAX_REPEAT_WEEKS } from "./config.js";
+import { toMin, toTime, parseDate, addDays, isWeekend, hoursFor, seriesDates } from "./shared.js";
 
 // ---------- Hilfen ----------
 const $ = (s) => document.querySelector(s);
@@ -38,7 +38,18 @@ const state = {
   view: localStorage.getItem("view") || (window.innerWidth >= 760 ? "week" : "day"),
   bookings: [],
   pinRequired: false,
+  teams: [], // [{id, name}]
 };
+const adminPw = () => sessionStorage.getItem("adminPw") || "";
+const authHeaders = (pin) => ({ "x-pin": pin || "", "x-admin": adminPw() });
+
+async function loadTeams() {
+  try {
+    const r = await fetch("/api/teams");
+    const d = await r.json();
+    if (r.ok) { state.teams = d.teams; renderTeamChips(); }
+  } catch {}
+}
 
 // ---------- Daten ----------
 async function load() {
@@ -267,34 +278,43 @@ function goWeek(delta) {
 const bookDialog = $("#bookDialog");
 const form = {
   date: $("#fDate"), start: $("#fStart"), end: $("#fEnd"),
-  repeat: $("#fRepeat"), note: $("#fNote"), pin: $("#fPin"),
+  repeat: $("#fRepeat"), until: $("#fUntil"), note: $("#fNote"), pin: $("#fPin"),
 };
 
-function buildFormStatics() {
+function renderTeamChips() {
   const tc = $("#teamChips");
-  for (const t of TEAMS)
-    tc.append(el("label", { className: "chip" },
-      el("input", { type: "radio", name: "team", value: t, required: true }),
-      el("span", { textContent: t })));
+  const checked = document.querySelector('input[name="team"]:checked')?.value;
+  tc.replaceChildren(...state.teams.map((t) =>
+    el("label", { className: "chip" },
+      el("input", { type: "radio", name: "team", value: t.name, checked: t.name === checked }),
+      el("span", { textContent: t.name }))));
+}
+
+function buildFormStatics() {
   const yc = $("#typeChips");
   for (const t of TYPES)
     yc.append(el("label", { className: "typeChip", style: `--c:${t.color}` },
       el("input", { type: "radio", name: "type", value: t.id, required: true }),
       el("span", { textContent: `${t.icon} ${t.label}` })));
-  form.repeat.append(el("option", { value: 1, textContent: "Nur einmal" }));
-  for (let i = 2; i <= MAX_REPEAT_WEEKS; i++)
-    form.repeat.append(el("option", { value: i, textContent: `Jede Woche, ${i}× (bis ${"…"})` }));
 }
 
-function updateRepeatLabels() {
+// Wiederholung: "bis"-Datum ist Pflicht, sobald wiederholt wird
+function updateRepeat() {
+  const on = form.repeat.checked;
+  $("#untilRow").hidden = !on;
+  form.until.required = on;
   const d = form.date.value;
   if (!d) return;
-  [...form.repeat.options].forEach((o, i) => {
-    if (i === 0) return;
-    const n = Number(o.value);
-    o.textContent = `Jede Woche, ${n}× (bis ${shortDate(addDays(d, (n - 1) * 7))})`;
-  });
+  form.until.min = addDays(d, 7);
+  form.until.max = addDays(d, (MAX_REPEAT_WEEKS - 1) * 7);
+  const info = $("#untilInfo");
+  if (on && form.until.value && form.until.value >= form.until.min) {
+    const n = seriesDates(d, form.until.value).length;
+    info.textContent = `= ${n} Termine, jeden ${WD_LONG[wd(d)]} bis ${shortDate(seriesDates(d, form.until.value).at(-1))}`;
+  } else info.textContent = on ? "Bitte Enddatum wählen." : "";
 }
+form.repeat.addEventListener("change", updateRepeat);
+form.until.addEventListener("change", updateRepeat);
 
 function fillTimes(keepStart, keepEnd) {
   const d = form.date.value;
@@ -323,8 +343,9 @@ function openBook(date = state.selected, start, end) {
   $("#formError").hidden = true;
   form.date.value = date;
   fillTimes(start, end);
-  updateRepeatLabels();
-  form.repeat.value = "1";
+  form.repeat.checked = false;
+  form.until.value = "";
+  updateRepeat();
   form.note.value = "";
   const lastTeam = localStorage.getItem("team");
   document.querySelectorAll('input[name="team"]').forEach((i) => (i.checked = i.value === lastTeam));
@@ -347,7 +368,7 @@ function checkOverlap() {
   );
   w.hidden = false;
 }
-form.date.addEventListener("change", () => { fillTimes(form.start.value, form.end.value); updateRepeatLabels(); checkOverlap(); });
+form.date.addEventListener("change", () => { fillTimes(form.start.value, form.end.value); updateRepeat(); checkOverlap(); });
 form.start.addEventListener("change", () => { fillEnd(form.end.value); checkOverlap(); });
 form.end.addEventListener("change", checkOverlap);
 
@@ -357,17 +378,18 @@ $("#bookForm").addEventListener("submit", async (ev) => {
   const showErr = (m) => { const p = $("#formError"); p.textContent = m; p.hidden = false; };
   if (!fd.get("team")) return showErr("Bitte eine Mannschaft wählen.");
   if (!fd.get("type")) return showErr("Bitte auswählen, was gebucht wird.");
+  if (form.repeat.checked && !form.until.value) return showErr("Bitte angeben, bis wann wiederholt wird.");
   const body = {
     date: form.date.value, start: form.start.value, end: form.end.value,
     team: fd.get("team"), type: fd.get("type"),
-    note: form.note.value.trim(), repeatWeeks: Number(form.repeat.value),
+    note: form.note.value.trim(), repeatUntil: form.repeat.checked ? form.until.value : null,
   };
   const btn = $("#submitBtn");
   btn.disabled = true;
   try {
     const r = await fetch("/api/bookings", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-pin": form.pin.value },
+      headers: { "content-type": "application/json", ...authHeaders(form.pin.value) },
       body: JSON.stringify(body),
     });
     const data = await r.json();
@@ -428,7 +450,7 @@ async function del(series) {
   const label = series ? "diesen und alle folgenden Termine" : "diese Buchung";
   if (!confirm(`Wirklich ${label} löschen?`)) return;
   try {
-    const r = await fetch(`/api/bookings/${current.id}${q}`, { method: "DELETE", headers: { "x-pin": $("#dPin").value } });
+    const r = await fetch(`/api/bookings/${current.id}${q}`, { method: "DELETE", headers: authHeaders($("#dPin").value) });
     const data = await r.json();
     if (!r.ok) { const p = $("#dError"); p.textContent = data.error || "Löschen fehlgeschlagen."; p.hidden = false; return; }
     if ($("#dPin").value) localStorage.setItem("pin", $("#dPin").value);
@@ -451,12 +473,11 @@ $("#dataBtn").onclick = () => {
   $("#bPinRow").hidden = !state.pinRequired;
   $("#bPin").value = localStorage.getItem("pin") || "";
   $("#bMsg").hidden = true;
-  $("#bFile").value = "";
   dataDialog.showModal();
 };
 async function download(format) {
   try {
-    const r = await fetch(`/api/export?format=${format}`, { headers: { "x-pin": dataPin() } });
+    const r = await fetch(`/api/export?format=${format}`, { headers: authHeaders(dataPin()) });
     if (!r.ok) return dataMsg((await r.json()).error || "Export fehlgeschlagen.", true);
     const blob = await r.blob();
     const name = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1] || `platzbelegung.${format}`;
@@ -467,20 +488,65 @@ async function download(format) {
 }
 $("#expJson").onclick = () => download("json");
 $("#expCsv").onclick = () => download("csv");
+// ---------- Admin-Bereich ----------
+const adminDialog = $("#adminDialog");
+const adminMsg = (m, err) => { const p = $("#aMsg"); p.textContent = m; p.className = err ? "error" : "okMsg"; p.hidden = !m; };
+async function adminFetch(url, opts = {}) {
+  const r = await fetch(url, { ...opts, headers: { "content-type": "application/json", "x-admin": adminPw(), ...(opts.headers || {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { sessionStorage.removeItem("adminPw"); showAdmin(); }
+  if (!r.ok) throw new Error(d.error || "Fehler");
+  return d;
+}
+function showAdmin() {
+  const logged = Boolean(adminPw());
+  $("#aLogin").hidden = logged;
+  $("#aPanel").hidden = !logged;
+  if (logged) renderAdminTeams();
+}
+function renderAdminTeams() {
+  $("#aTeams").replaceChildren(...state.teams.map((t) => {
+    const input = el("input", { type: "text", value: t.name, maxLength: 60, ariaLabel: "Name" });
+    const save = el("button", { type: "button", className: "mini", textContent: "💾", title: "Speichern", onclick: async () => {
+      try { const d = await adminFetch(`/api/teams/${t.id}`, { method: "PUT", body: JSON.stringify({ name: input.value }) });
+        state.teams = d.teams; renderTeamChips(); renderAdminTeams(); adminMsg(`✅ Umbenannt in „${input.value.trim()}“ (auch in allen Buchungen).`); load();
+      } catch (e) { adminMsg(e.message, true); }
+    } });
+    const del = el("button", { type: "button", className: "mini danger", textContent: "🗑️", title: "Löschen", onclick: async () => {
+      if (!confirm(`Mannschaft „${t.name}“ löschen? Bereits gebuchte Termine bleiben stehen.`)) return;
+      try { const d = await adminFetch(`/api/teams/${t.id}`, { method: "DELETE" });
+        state.teams = d.teams; renderTeamChips(); renderAdminTeams(); adminMsg(`🗑️ „${t.name}“ gelöscht.`);
+      } catch (e) { adminMsg(e.message, true); }
+    } });
+    input.addEventListener("input", () => save.classList.toggle("dirty", input.value.trim() !== t.name));
+    return el("div", { className: "teamRow" }, input, save, del);
+  }));
+}
+$("#adminBtn").onclick = () => { adminMsg(""); $("#aPw").value = ""; $("#aFile").value = ""; showAdmin(); adminDialog.showModal(); };
+$("#aLoginBtn").onclick = async () => {
+  sessionStorage.setItem("adminPw", $("#aPw").value);
+  try { await adminFetch("/api/admin/login", { method: "POST" }); adminMsg(""); showAdmin(); }
+  catch (e) { sessionStorage.removeItem("adminPw"); adminMsg(e.message, true); }
+};
+$("#aPw").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#aLoginBtn").click(); } });
+$("#aLogout").onclick = () => { sessionStorage.removeItem("adminPw"); adminMsg(""); showAdmin(); };
+$("#aAddBtn").onclick = async () => {
+  const name = $("#aNew").value;
+  try { const d = await adminFetch("/api/teams", { method: "POST", body: JSON.stringify({ name }) });
+    state.teams = d.teams; renderTeamChips(); renderAdminTeams(); $("#aNew").value = ""; adminMsg(`✅ „${name.trim()}“ hinzugefügt.`);
+  } catch (e) { adminMsg(e.message, true); }
+};
+$("#aNew").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#aAddBtn").click(); } });
 $("#impBtn").onclick = async () => {
-  const file = $("#bFile").files[0];
-  if (!file) return dataMsg("Bitte zuerst eine Backup-Datei (.json) auswählen.", true);
-  const mode = $("#bMode").value;
+  const file = $("#aFile").files[0];
+  if (!file) return adminMsg("Bitte zuerst eine Backup-Datei (.json) auswählen.", true);
+  const mode = $("#aMode").value;
   if (mode === "replace" && !confirm("Achtung: Alle aktuellen Buchungen werden durch das Backup ersetzt. Fortfahren?")) return;
   try {
-    const r = await fetch(`/api/import?mode=${mode}`, {
-      method: "POST", headers: { "content-type": "application/json", "x-pin": dataPin() }, body: await file.text(),
-    });
-    const d = await r.json();
-    if (!r.ok) return dataMsg(d.error || "Import fehlgeschlagen.", true);
-    dataMsg(`✅ ${d.imported} Buchungen eingespielt` + (d.skipped ? `, ${d.skipped} waren schon vorhanden` : "") + (d.invalid?.length ? `, ${d.invalid.length} ungültig übersprungen` : "") + ".");
+    const d = await adminFetch(`/api/import?mode=${mode}`, { method: "POST", body: await file.text() });
+    adminMsg(`✅ ${d.imported} Buchungen eingespielt` + (d.skipped ? `, ${d.skipped} waren schon vorhanden` : "") + (d.invalid?.length ? `, ${d.invalid.length} ungültig übersprungen` : "") + ".");
     load();
-  } catch { dataMsg("Keine Verbindung.", true); }
+  } catch (e) { adminMsg(e.message, true); }
 };
 
 // ---------- Allgemein ----------
@@ -526,3 +592,4 @@ $("#platzName").textContent = PLATZ_NAME;
 buildFormStatics();
 render();
 load();
+loadTeams();

@@ -7,7 +7,8 @@
 // Name des Platzes / Vereins (wird oben in der App angezeigt)
 export const PLATZ_NAME = "TSV Dettingen/Erms · Kunstrasenplatz";
 
-// Mannschaften – einfach Namen hinzufügen, löschen oder umbenennen
+// Start-Mannschaften: werden nur beim allerersten Start in die Datenbank übernommen.
+// Danach pflegst du die Mannschaften im Admin-Bereich der App (⚙️ Admin).
 export const TEAMS = [
   "Bambini",
   "F-Jugend",
@@ -40,5 +41,5 @@ export const HOURS = {
 // Raster in Minuten (30 = halbe Stunden)
 export const SLOT_MINUTES = 30;
 
-// Wie oft eine Buchung maximal wöchentlich wiederholt werden kann
-export const MAX_REPEAT_WEEKS = 26;
+// Wie viele Wochen eine Serie maximal laufen darf
+export const MAX_REPEAT_WEEKS = 52;

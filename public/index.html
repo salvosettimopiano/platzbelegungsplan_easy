@@ -37,7 +37,10 @@
     <div id="dayTitle" class="dayTitle"></div>
     <div id="calendar" class="calendar"></div>
     <div id="legend" class="legend"></div>
-    <button id="dataBtn" class="linkBtn">💾 Daten sichern / Backup</button>
+    <div class="footLinks">
+      <button id="dataBtn" class="linkBtn">💾 Daten sichern / Backup</button>
+      <button id="adminBtn" class="linkBtn">⚙️ Admin</button>
+    </div>
     <p class="hint">Tippe auf einen freien Platz <b>(+)</b>, um zu buchen. Tippe auf eine Buchung für Details. Doppelbuchungen sind möglich – die Nummer zeigt, wer zuerst gebucht hat.</p>
   </main>
 
@@ -64,8 +67,10 @@
         <label>Von<select id="fStart"></select></label>
         <label>Bis<select id="fEnd"></select></label>
       </div>
-      <div class="row">
-        <label>Wiederholen<select id="fRepeat"></select></label>
+      <label class="check"><input type="checkbox" id="fRepeat" /> 🔁 Jede Woche wiederholen</label>
+      <div class="row" id="untilRow" hidden>
+        <label>Bis wann? (Pflicht)<input type="date" id="fUntil" /></label>
+        <small id="untilInfo" class="muted"></small>
       </div>
       <div class="row">
         <label>Notiz (optional)<input type="text" id="fNote" maxlength="200" placeholder="z. B. Gegner: SV Musterstadt" /></label>
@@ -113,16 +118,39 @@
       <button type="button" class="secondary" id="expJson">⬇️ Backup (JSON) – zum Wiederherstellen</button>
       <button type="button" class="secondary" id="expCsv">⬇️ Tabelle (CSV) – für Excel</button>
     </div>
-    <label class="fieldLabel">Backup einspielen</label>
-    <div class="row"><input type="file" id="bFile" accept=".json,application/json" /></div>
-    <div class="row">
-      <label>Wie?<select id="bMode">
-        <option value="merge">Hinzufügen (vorhandene bleiben)</option>
-        <option value="replace">Alles ersetzen</option>
-      </select></label>
-    </div>
-    <button type="button" class="primary" id="impBtn">⬆️ Einspielen</button>
     <p id="bMsg" hidden></p>
+  </dialog>
+
+  <!-- Admin -->
+  <dialog id="adminDialog" class="sheet">
+    <div class="sheetHead">
+      <h2>⚙️ Admin</h2>
+      <button type="button" class="close" data-close aria-label="Schließen">✕</button>
+    </div>
+    <div id="aLogin">
+      <div class="row"><label>Admin-Passwort<input type="password" id="aPw" autocomplete="current-password" /></label></div>
+      <button type="button" class="primary" id="aLoginBtn">Anmelden</button>
+    </div>
+    <div id="aPanel" hidden>
+      <label class="fieldLabel">Mannschaften</label>
+      <div id="aTeams" class="teamList"></div>
+      <div class="teamRow add">
+        <input type="text" id="aNew" maxlength="60" placeholder="Neue Mannschaft, z. B. U19" />
+        <button type="button" class="mini add" id="aAddBtn">＋</button>
+      </div>
+      <label class="fieldLabel">Backup einspielen</label>
+      <div class="row"><input type="file" id="aFile" accept=".json,application/json" /></div>
+      <div class="row">
+        <label>Wie?<select id="aMode">
+          <option value="merge">Hinzufügen (vorhandene bleiben)</option>
+          <option value="replace">Alles ersetzen</option>
+        </select></label>
+      </div>
+      <button type="button" class="secondary wide" id="impBtn">⬆️ Einspielen</button>
+      <p class="muted">Als Admin kannst du außerdem jede Buchung ohne Vereins-PIN löschen.</p>
+      <button type="button" class="linkBtn" id="aLogout">Abmelden</button>
+    </div>
+    <p id="aMsg" hidden></p>
   </dialog>
 
   <div id="toast" class="toast" hidden></div>

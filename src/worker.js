@@ -1,5 +1,6 @@
 // Cloudflare Worker: API unter /api/*, alles andere sind die statischen Dateien aus public/
-import { validateBooking, addDays } from "../public/shared.js";
+import { validateBooking, seriesDates } from "../public/shared.js";
+import { TEAMS as DEFAULT_TEAMS } from "../public/config.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -20,13 +21,81 @@ async function ensureSchema(db) {
       team TEXT NOT NULL, type TEXT NOT NULL, note TEXT, series_id TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')))`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_bookings_date ON bookings(date)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS teams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      sort INTEGER NOT NULL DEFAULT 0)`),
   ]);
+  // Beim allerersten Start die Mannschaften aus config.js übernehmen
+  const { n } = await db.prepare("SELECT COUNT(*) AS n FROM teams").first();
+  if (n === 0)
+    await db.batch(DEFAULT_TEAMS.map((name, i) =>
+      db.prepare("INSERT OR IGNORE INTO teams (name, sort) VALUES (?1, ?2)").bind(name, i)));
   schemaReady = true;
 }
 
-// Optionaler Vereins-PIN (Variable/Secret BUCHUNGS_PIN)
-function pinError(request, env) {
+// ---------- Admin ----------
+// Passwort kommt aus dem Cloudflare-Secret ADMIN_PASSWORD (nie im Code speichern!)
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function isAdmin(request, env) {
+  const given = request.headers.get("x-admin");
+  if (!env.ADMIN_PASSWORD || !given) return false;
+  return (await sha256(given)) === (await sha256(String(env.ADMIN_PASSWORD)));
+}
+async function adminError(request, env) {
+  if (!env.ADMIN_PASSWORD)
+    return json({ error: "Der Admin-Bereich ist noch nicht eingerichtet (Secret ADMIN_PASSWORD fehlt in Cloudflare)." }, 503);
+  if (await isAdmin(request, env)) return null;
+  return json({ error: "Falsches Admin-Passwort." }, 401);
+}
+
+const teamNames = async (env) =>
+  (await env.DB.prepare("SELECT name FROM teams ORDER BY sort, name").all()).results.map((r) => r.name);
+
+async function listTeams(env) {
+  const { results } = await env.DB.prepare("SELECT id, name, sort FROM teams ORDER BY sort, name").all();
+  return json({ teams: results });
+}
+const cleanName = (v) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "");
+
+async function addTeam(request, env) {
+  const name = cleanName((await request.json().catch(() => ({}))).name);
+  if (!name || name.length > 60) return json({ error: "Bitte einen Namen (max. 60 Zeichen) eingeben." }, 400);
+  if (await env.DB.prepare("SELECT 1 FROM teams WHERE name = ?1").bind(name).first())
+    return json({ error: `„${name}“ gibt es schon.` }, 409);
+  const { m } = await env.DB.prepare("SELECT COALESCE(MAX(sort), -1) + 1 AS m FROM teams").first();
+  await env.DB.prepare("INSERT INTO teams (name, sort) VALUES (?1, ?2)").bind(name, m).run();
+  return listTeams(env);
+}
+
+async function renameTeam(id, request, env) {
+  const name = cleanName((await request.json().catch(() => ({}))).name);
+  if (!name || name.length > 60) return json({ error: "Bitte einen Namen (max. 60 Zeichen) eingeben." }, 400);
+  const old = await env.DB.prepare("SELECT name FROM teams WHERE id = ?1").bind(id).first();
+  if (!old) return json({ error: "Mannschaft nicht gefunden." }, 404);
+  if (await env.DB.prepare("SELECT 1 FROM teams WHERE name = ?1 AND id != ?2").bind(name, id).first())
+    return json({ error: `„${name}“ gibt es schon.` }, 409);
+  // Bestehende Buchungen werden mit umbenannt
+  await env.DB.batch([
+    env.DB.prepare("UPDATE teams SET name = ?1 WHERE id = ?2").bind(name, id),
+    env.DB.prepare("UPDATE bookings SET team = ?1 WHERE team = ?2").bind(name, old.name),
+  ]);
+  return listTeams(env);
+}
+
+async function deleteTeam(id, env) {
+  // Bereits gebuchte Termine bleiben im Kalender stehen
+  await env.DB.prepare("DELETE FROM teams WHERE id = ?1").bind(id).run();
+  return listTeams(env);
+}
+
+// Optionaler Vereins-PIN (Variable/Secret BUCHUNGS_PIN). Admins brauchen keinen PIN.
+async function pinError(request, env) {
   if (!env.BUCHUNGS_PIN) return null;
+  if (await isAdmin(request, env)) return null;
   if (request.headers.get("x-pin") === String(env.BUCHUNGS_PIN)) return null;
   return json({ error: "Falscher oder fehlender PIN." }, 401);
 }
@@ -45,12 +114,11 @@ async function listBookings(url, env) {
 async function createBooking(request, env) {
   let b;
   try { b = await request.json(); } catch { return json({ error: "Ungültige Anfrage." }, 400); }
-  const invalid = validateBooking(b);
+  const invalid = validateBooking(b, { teams: await teamNames(env) });
   if (invalid) return json({ error: invalid }, 400);
 
-  const weeks = Number(b.repeatWeeks ?? 1);
-  const dates = Array.from({ length: weeks }, (_, i) => addDays(b.date, i * 7));
-  const seriesId = weeks > 1 ? crypto.randomUUID() : null;
+  const dates = seriesDates(b.date, b.repeatUntil || null);
+  const seriesId = dates.length > 1 ? crypto.randomUUID() : null;
   const note = b.note ? String(b.note).trim().slice(0, 200) : null;
 
   // Doppelbuchungen sind erlaubt. Wer zuerst bucht, steht zuerst.
@@ -109,12 +177,10 @@ async function importData(request, env) {
   const list = Array.isArray(data) ? data : data?.bookings;
   if (!Array.isArray(list)) return json({ error: "Im Backup wurden keine Buchungen gefunden." }, 400);
   const mode = new URL(request.url).searchParams.get("mode") === "replace" ? "replace" : "merge";
-  if (mode === "replace" && !env.BUCHUNGS_PIN)
-    return json({ error: "Ersetzen ist nur möglich, wenn ein Vereins-PIN (BUCHUNGS_PIN) gesetzt ist." }, 403);
 
   const rows = [], invalid = [];
   for (const b of list) {
-    const err = validateBooking({ ...b, repeatWeeks: 1 }, { ignoreHours: true });
+    const err = validateBooking({ ...b, repeatUntil: null }, { ignoreHours: true });
     if (err) { invalid.push({ date: b?.date, team: b?.team, error: err }); continue; }
     rows.push(b);
   }
@@ -149,12 +215,22 @@ export default {
       const m = request.method;
       if (url.pathname === "/api/bookings") {
         if (m === "GET") return listBookings(url, env);
-        if (m === "POST") return pinError(request, env) || createBooking(request, env);
+        if (m === "POST") return (await pinError(request, env)) || createBooking(request, env);
       }
-      if (url.pathname === "/api/export" && m === "GET") return pinError(request, env) || exportData(url, env);
-      if (url.pathname === "/api/import" && m === "POST") return pinError(request, env) || importData(request, env);
+      if (url.pathname === "/api/export" && m === "GET") return (await pinError(request, env)) || exportData(url, env);
+      if (url.pathname === "/api/import" && m === "POST") return (await adminError(request, env)) || importData(request, env);
+
+      if (url.pathname === "/api/teams") {
+        if (m === "GET") return listTeams(env);
+        if (m === "POST") return (await adminError(request, env)) || addTeam(request, env);
+      }
+      const tm = url.pathname.match(/^\/api\/teams\/(\d+)$/);
+      if (tm && m === "PUT") return (await adminError(request, env)) || renameTeam(Number(tm[1]), request, env);
+      if (tm && m === "DELETE") return (await adminError(request, env)) || deleteTeam(Number(tm[1]), env);
+      if (url.pathname === "/api/admin/login" && m === "POST") return (await adminError(request, env)) || json({ ok: true });
+
       const match = url.pathname.match(/^\/api\/bookings\/(\d+)$/);
-      if (match && m === "DELETE") return pinError(request, env) || deleteBooking(Number(match[1]), url, env);
+      if (match && m === "DELETE") return (await pinError(request, env)) || deleteBooking(Number(match[1]), url, env);
       return json({ error: "Nicht gefunden." }, 404);
     } catch (e) {
       return json({ error: "Serverfehler: " + e.message }, 500);

@@ -27,25 +27,28 @@ Man sieht im Kalender auf einen Blick, wer wann auf dem Platz ist.</p>
   | 🟥 Rot | Leistungsvergleich |
 - 🕓 **Buchbare Zeiten**: Mo–Fr 16–21 Uhr, Sa/So ganztags (8–22 Uhr), im 30‑Minuten-Raster
 - 👥 **Doppelbuchungen erlaubt** – eine Nummer (①②③) zeigt, **wer zuerst gebucht hat**. Vor dem Buchen gibt es einen Hinweis, wenn schon jemand da ist.
-- 🔁 **Wöchentlich wiederholen** (z. B. Training jeden Dienstag für 12 Wochen); Serie kann ab einem Termin gelöscht werden
+- 🔁 **Wöchentlich wiederholen** mit Pflicht-Enddatum („bis wann“, max. 52 Wochen); Serie kann ab einem Termin gelöscht werden
+- ⚙️ **Admin-Bereich** (Passwort): Mannschaften anlegen, umbenennen, löschen und Backups einspielen
 - 🔒 **Optionaler Vereins-PIN** zum Buchen/Löschen
 - 💾 **Backup** direkt in der App: als JSON (zum Wiederherstellen) oder CSV (für Excel) herunterladen und wieder einspielen
 - ☁️ **Für alle gleich**: Buchungen liegen in einer Cloudflare-D1-Datenbank
 - 📱 Lässt sich als App auf den Startbildschirm legen
 
-## Anpassen (Mannschaften, Zeiten, Farben)
+## Admin-Bereich
 
-Alles steht in **[`public/config.js`](public/config.js)**:
+Unten in der App auf **„⚙️ Admin“** tippen und mit dem Admin-Passwort anmelden. Dort kannst du:
 
-```js
-export const TEAMS = ["Bambini", "F-Jugend", "E-Jugend", /* ... */];
-export const HOURS = {
-  weekday: { from: "16:00", to: "21:00" },
-  weekend: { from: "08:00", to: "22:00" },
-};
-```
+- Mannschaften **hinzufügen**, **umbenennen** (bestehende Buchungen werden mit umbenannt) und **löschen** (bereits gebuchte Termine bleiben stehen)
+- ein **Backup einspielen**
+- jede Buchung ohne Vereins-PIN löschen
 
-Datei ändern → committen → wird automatisch neu deployt (siehe unten).
+**Passwort einrichten:** Das Passwort steht aus Sicherheitsgründen *nicht* im Code (das Repo ist öffentlich). Du legst es in Cloudflare als Secret an:
+Cloudflare Dashboard → **Workers & Pages → platzbelegungsplan-easy → Settings → Variables and Secrets → Add** → Typ **Secret**, Name **`ADMIN_PASSWORD`**, Wert = dein Passwort → **Deploy**.
+
+## Anpassen (Zeiten, Farben)
+
+In **[`public/config.js`](public/config.js)** stehen Öffnungszeiten, Buchungsarten/Farben und der Name oben in der App.
+Die Liste `TEAMS` dort wird nur beim allerersten Start in die Datenbank übernommen; danach werden Mannschaften im Admin-Bereich gepflegt.
 
 ## Technik
 
@@ -61,7 +64,8 @@ API:
 - `POST /api/bookings` `{ date, start, end, team, type, note?, repeatWeeks? }`
 - `DELETE /api/bookings/:id` (mit `?series=1` alle folgenden Termine der Serie)
 - `GET /api/export` (JSON) bzw. `GET /api/export?format=csv`
-- `POST /api/import` (JSON-Backup; `?mode=replace` ersetzt alles, nur mit gesetztem PIN)
+- `POST /api/import` (Admin; JSON-Backup, `?mode=replace` ersetzt alles)
+- `GET /api/teams`, `POST /api/teams`, `PUT /api/teams/:id`, `DELETE /api/teams/:id` (Schreiben nur als Admin, Header `x-admin`)
 
 ## Auf Cloudflare veröffentlichen (ohne Terminal)
 
@@ -90,7 +94,7 @@ Für den Umzug oder als zusätzliche Sicherheit gibt es drei Wege:
 1. **In der App** (am einfachsten): unten auf **„💾 Daten sichern / Backup“** tippen.
    - *Backup (JSON)*: komplette Kopie inkl. Buchungszeitpunkt, damit die Reihenfolge „wer zuerst gebucht hat“ erhalten bleibt.
    - *Tabelle (CSV)*: zum Anschauen in Excel.
-   - *Backup einspielen*: JSON-Datei hochladen, entweder **hinzufügen** (Doppelte werden erkannt) oder **alles ersetzen** (nur mit Vereins-PIN möglich).
+   - *Backup einspielen* (im Admin-Bereich): JSON-Datei hochladen, entweder **hinzufügen** (Doppelte werden erkannt) oder **alles ersetzen**.
 2. **Per Kommandozeile** (komplette SQL-Kopie):
    ```bash
    npx wrangler d1 export platzbelegungsplan --remote --output=backup.sql
@@ -100,7 +104,7 @@ Für den Umzug oder als zusätzliche Sicherheit gibt es drei Wege:
    `backup.sql` ist normales SQLite-SQL und funktioniert auch mit jeder anderen SQLite-Datenbank (`sqlite3 platz.db < backup.sql`).
 3. **Time Travel** von Cloudflare: D1 kann die Datenbank auf einen früheren Zeitpunkt zurücksetzen (`npx wrangler d1 time-travel restore platzbelegungsplan --timestamp=...`).
 
-**Umzug in ein anderes Cloudflare-Konto:** Backup (JSON) herunterladen → Repo im neuen Konto deployen → Vereins-PIN setzen → Backup mit „Alles ersetzen“ einspielen.
+**Umzug in ein anderes Cloudflare-Konto:** Backup (JSON) herunterladen → Repo im neuen Konto deployen → `ADMIN_PASSWORD` setzen → im Admin-Bereich das Backup mit „Alles ersetzen“ einspielen. (Mannschaften werden beim Einspielen nicht übertragen – ggf. im Admin-Bereich anlegen.)
 
 > Tipp: Ab und zu (z. B. einmal im Monat) ein JSON-Backup herunterladen und ablegen.
 

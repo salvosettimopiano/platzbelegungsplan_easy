@@ -195,4 +195,18 @@ main { max-width: 1100px; margin: 0 auto; padding: 0 12px; }
 .linkBtn { margin: 10px 2px 0; color: var(--green); font-weight: 600; font-size: .9rem; text-decoration: underline; padding: 6px 0; }
 .okMsg { color: #166534; background: #f0fdf4; padding: 8px 12px; border-radius: 10px; margin: 12px 0 0; font-size: .9rem; }
 
+.footLinks { display: flex; gap: 18px; flex-wrap: wrap; }
+.check { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-weight: 600; font-size: .95rem; }
+.check input { width: 22px; height: 22px; accent-color: var(--green); }
+#untilInfo { display: block; margin-top: 4px; }
+.teamList { display: flex; flex-direction: column; gap: 6px; }
+.teamRow { display: flex; gap: 6px; }
+.teamRow.add { margin-top: 8px; }
+.teamRow input { flex: 1; font: inherit; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 10px; min-height: 42px; min-width: 0; }
+.mini { width: 44px; min-height: 42px; border-radius: 10px; background: #f1f5f9; font-size: 1rem; flex: none; }
+.mini.danger { background: #fef2f2; color: #dc2626; padding: 0; }
+.mini.add { background: var(--green); color: #fff; font-weight: 700; }
+.mini.dirty { background: var(--green); }
+.wide { width: 100%; margin-top: 12px; }
+
 [hidden] { display: none !important; }
