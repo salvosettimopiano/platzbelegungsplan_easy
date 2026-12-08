@@ -1,4 +1,4 @@
-import { PLATZ_NAME, TYPES, SLOT_MINUTES, MAX_REPEAT_WEEKS } from "./config.js";
+import { PLATZ_NAME, TYPES, SLOT_MINUTES, MAX_REPEAT_WEEKS, DEFAULT_VIEW } from "./config.js";
 import { toMin, toTime, parseDate, addDays, isWeekend, hoursFor, seriesDates } from "./shared.js";
 
 // ---------- Hilfen ----------
@@ -149,6 +149,7 @@ function renderDayStrip() {
 }
 
 function renderCalendar() {
+  if (state.view === "list") return renderList();
   const dates = state.view === "day"
     ? [state.selected]
     : Array.from({ length: 7 }, (_, i) => addDays(state.weekStart, i));
@@ -157,8 +158,21 @@ function renderCalendar() {
     ? `${longDate(state.selected)} · ${hoursFor(state.selected).from}–${hoursFor(state.selected).to} Uhr`
     : "Wochenübersicht";
 
-  const start = Math.min(...dates.map((d) => toMin(hoursFor(d).from)));
-  const end = Math.max(...dates.map((d) => toMin(hoursFor(d).to)));
+  const openFrom = Math.min(...dates.map((d) => toMin(hoursFor(d).from)));
+  const openTo = Math.max(...dates.map((d) => toMin(hoursFor(d).to)));
+  // Standard: 16–21 Uhr; frühere/spätere Buchungen erweitern den Ausschnitt
+  const shown = state.bookings.filter((b) => dates.includes(b.date));
+  let start = Math.min(toMin(DEFAULT_VIEW.from), ...shown.map((b) => toMin(b.start)));
+  let end = Math.max(toMin(DEFAULT_VIEW.to), ...shown.map((b) => toMin(b.end)));
+  if (state.fullDay) { start = openFrom; end = openTo; }
+  start = Math.max(openFrom, Math.floor(start / 60) * 60);
+  end = Math.min(openTo, Math.ceil(end / 60) * 60);
+  const canExpand = start > openFrom || end < openTo;
+  const tg = $("#rangeToggle");
+  tg.hidden = !canExpand && !state.fullDay;
+  tg.textContent = state.fullDay
+    ? `↕️ Nur ${DEFAULT_VIEW.from.slice(0, 2)}–${DEFAULT_VIEW.to.slice(0, 2)} Uhr anzeigen`
+    : `↕️ Ganzen Tag anzeigen (${toTime(openFrom).slice(0, 2)}–${toTime(openTo).slice(0, 2)} Uhr)`;
   const slots = (end - start) / GRID;
   const cal = $("#calendar");
   cal.className = "calendar " + state.view;
@@ -189,7 +203,7 @@ function renderCalendar() {
   for (const d of dates) {
     const col = el("div", { className: "col" + (d === today ? " today" : "") });
     const { from, to } = hoursFor(d);
-    const f = toMin(from), t = toMin(to);
+    const f = Math.max(toMin(from), start), t = Math.min(toMin(to), end);
     const pos = (a, b) => `top:calc(${(a - start) / GRID} * var(--slot));height:calc(${(b - a) / GRID} * var(--slot))`;
 
     // Gesperrte Zeiten
@@ -270,10 +284,41 @@ function renderCalendar() {
     lg.append(el("span", { innerHTML: `<i class="closedSwatch"></i>geschlossen` }));
 }
 
+// ---------- Listenansicht ----------
+function renderList() {
+  $("#rangeToggle").hidden = true;
+  $("#dayTitle").textContent = "Alle Buchungen dieser Woche";
+  const cal = $("#calendar");
+  cal.className = "calendar list";
+  cal.replaceChildren();
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(state.weekStart, i);
+    const list = bookingsOn(d).sort((a, b) => a.start.localeCompare(b.start) || byOrder(a, b));
+    const lay = layoutDay(list);
+    const day = el("section", { className: "listDay" + (d === today ? " today" : "") },
+      el("h3", { textContent: longDate(d) + (d === today ? " · heute" : "") }));
+    if (!list.length) day.append(el("p", { className: "muted empty", textContent: "Keine Buchungen" }));
+    for (const b of list) {
+      const ty = TYPE[b.type] || { color: "#64748b", label: b.type, icon: "" };
+      const L = lay.get(b.id);
+      day.append(el("button", { className: "listItem", style: `--c:${ty.color}`, onclick: () => openDetail(b, L) },
+        el("span", { className: "lTime", textContent: `${b.start}–${b.end}` }),
+        el("span", { className: "lMain" },
+          el("b", {}, L.conflict ? el("span", { className: "rank", textContent: L.rank }) : null, b.team),
+          el("small", { textContent: `${ty.icon} ${ty.label}${b.series_id ? " · 🔁" : ""}${b.note ? " · " + b.note : ""}` }))));
+    }
+    day.append(el("button", { className: "linkBtn addHere", textContent: "＋ an diesem Tag buchen", onclick: () => openBook(d, DEFAULT_VIEW.from) }));
+    cal.append(day);
+  }
+  const lg = $("#legend");
+  lg.replaceChildren(...TYPES.map((t) => el("span", { innerHTML: `<i style="background:${t.color}"></i>${t.label}` })));
+}
+
 function setView(v) {
   state.view = v;
   localStorage.setItem("view", v);
   if (v === "day" && mondayOf(state.selected) !== state.weekStart) state.selected = state.weekStart;
+  window.scrollTo({ top: 0 });
   render();
 }
 
@@ -566,6 +611,7 @@ document.querySelectorAll("dialog").forEach((d) =>
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); })
 );
 document.querySelectorAll(".viewSwitch button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+$("#rangeToggle").onclick = () => { state.fullDay = !state.fullDay; render(); };
 $("#prevWeek").onclick = () => goWeek(-1);
 $("#nextWeek").onclick = () => goWeek(1);
 $("#todayBtn").onclick = () => { state.weekStart = mondayOf(today); state.selected = today; load(); render(); };

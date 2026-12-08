@@ -38,6 +38,10 @@ export const HOURS = {
   weekend: { from: "08:00", to: "22:00" },
 };
 
+// Standard-Ausschnitt im Kalender. Gibt es frühere/spätere Buchungen,
+// wird der Ausschnitt automatisch bis dahin erweitert.
+export const DEFAULT_VIEW = { from: "16:00", to: "21:00" };
+
 // Raster in Minuten für Beginn/Ende einer Buchung (15 = Viertelstunden)
 export const SLOT_MINUTES = 15;
 

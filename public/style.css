@@ -209,4 +209,29 @@ main { max-width: 1100px; margin: 0 auto; padding: 0 12px; }
 .mini.dirty { background: var(--green); }
 .wide { width: 100%; margin-top: 12px; }
 
+/* Listenansicht */
+.calendar.list { display: block; padding: 6px 12px 10px; }
+.listDay { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.listDay:last-child { border-bottom: 0; }
+.listDay h3 { font-size: .95rem; margin: 4px 0 8px; color: var(--green); }
+.listDay.today h3::before { content: "● "; color: #16a34a; }
+.listItem {
+  display: flex; gap: 12px; align-items: center; width: 100%; text-align: left;
+  padding: 10px 12px; margin-bottom: 6px; border-radius: 10px;
+  background: color-mix(in srgb, var(--c) 10%, #fff); border-left: 6px solid var(--c);
+}
+.lTime { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+.lMain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lMain small { color: var(--muted); }
+.lMain .rank { background: var(--c); color: #fff; }
+.empty { margin: 0 0 4px; }
+.addHere { font-size: .85rem; padding: 2px 0; }
+.viewSwitch button { padding: 6px 10px; }
+
+@media (max-width: 520px) {
+  .top { flex-wrap: wrap; row-gap: 10px; }
+  .viewSwitch { width: 100%; }
+  .viewSwitch button { flex: 1; }
+}
+
 [hidden] { display: none !important; }

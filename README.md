@@ -16,7 +16,7 @@ Man sieht im Kalender auf einen Blick, wer wann auf dem Platz ist.</p>
 
 ## Was kann die App?
 
-- 📅 **Kalender** mit Tages- und Wochenansicht (wischen zum Blättern)
+- 📅 **Kalender** mit Tag-, Wochen- und **Listenansicht** (wischen zum Blättern); zeigt standardmäßig 16–21 Uhr und erweitert sich automatisch, wenn früher/später gebucht ist
 - ⚽ **Vordefinierte Mannschaften** – antippen statt tippen
 - 🎨 **Farbige Buchungsarten**
   | Farbe | Art |
