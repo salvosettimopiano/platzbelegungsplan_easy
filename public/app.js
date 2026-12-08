@@ -113,7 +113,11 @@ function render() {
     b.classList.toggle("active", b.dataset.view === state.view)
   );
   const ws = state.weekStart, we = addDays(ws, 6);
-  $("#weekLabel").textContent = `KW ${kw(ws)} · ${shortDate(ws)} – ${shortDate(we)}`;
+  const m1 = parseDate(ws).getUTCMonth(), m2 = parseDate(we).getUTCMonth(), y = parseDate(we).getUTCFullYear();
+  // Monat ausgeschrieben, damit "1.2." nicht mit "1.12." verwechselt wird
+  $("#weekLabel").textContent = m1 === m2
+    ? `KW ${kw(ws)} · ${dayNum(ws)}.–${dayNum(we)}. ${MONTHS[m1]} ${y}`
+    : `KW ${kw(ws)} · ${dayNum(ws)}. ${MONTHS[m1].slice(0, 3)}. – ${dayNum(we)}. ${MONTHS[m2].slice(0, 3)}. ${y}`;
   $("#todayBtn small").hidden = mondayOf(today) === ws;
   renderDayStrip();
   renderCalendar();
