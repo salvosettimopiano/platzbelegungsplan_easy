@@ -1,14 +1,20 @@
-# Cloudflare Pages Konfiguration
-name = "platzbelegungsplan"
+# Cloudflare Worker mit statischen Dateien + D1-Datenbank
+# "name" muss dem Projektnamen im Cloudflare-Dashboard entsprechen.
+name = "platzbelegungsplan-easy"
+main = "src/worker.js"
 compatibility_date = "2026-11-01"
-pages_build_output_dir = "public"
 
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# Datenbank: Beim ersten `wrangler deploy` legt Cloudflare sie automatisch an,
+# wenn keine database_id angegeben ist. Die Tabelle legt die App selbst an.
 [[d1_databases]]
 binding = "DB"
 database_name = "platzbelegungsplan"
-# Nach `npx wrangler d1 create platzbelegungsplan` die ausgegebene ID hier eintragen:
-database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
-# Optional: Vereins-PIN zum Buchen/Löschen (als Secret setzen, nicht hier eintragen):
-#   npx wrangler pages secret put BUCHUNGS_PIN --project-name platzbelegungsplan
+# Optional: Vereins-PIN zum Buchen/Löschen
+# Dashboard → Worker → Settings → Variables and Secrets → BUCHUNGS_PIN

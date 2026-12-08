@@ -51,8 +51,8 @@ Datei ändern → committen → wird automatisch neu deployt (siehe unten).
 | Teil | Wo |
 |---|---|
 | Oberfläche (HTML/CSS/JS, ohne Framework) | `public/` |
-| API (Cloudflare Pages Functions) | `functions/api/` |
-| Datenbank-Schema (Cloudflare D1 / SQLite) | `migrations/` |
+| API (Cloudflare Worker) | `src/worker.js` |
+| Datenbank (Cloudflare D1 / SQLite) | wird automatisch angelegt, Schema in `migrations/` |
 | Cloudflare-Konfiguration | `wrangler.toml` |
 
 API:
@@ -60,55 +60,27 @@ API:
 - `POST /api/bookings` `{ date, start, end, team, type, note?, repeatWeeks? }`
 - `DELETE /api/bookings/:id` (mit `?series=1` alle folgenden Termine der Serie)
 
+## Auf Cloudflare veröffentlichen (ohne Terminal)
+
+1. Cloudflare Dashboard → **Workers & Pages → Create → Import a repository** → dieses Repo wählen.
+2. Einstellungen:
+   | Feld | Wert |
+   |---|---|
+   | Project name | `platzbelegungsplan-easy` (muss zu `name` in `wrangler.toml` passen) |
+   | Build command | leer lassen |
+   | Deploy command | `npx wrangler deploy` |
+   | Preview command | `npx wrangler versions upload` (oder Preview builds ausschalten) |
+3. **Deploy** klicken. Beim ersten Deploy legt Cloudflare die D1-Datenbank `platzbelegungsplan` automatisch an und verbindet sie; die Tabelle erstellt die App beim ersten Aufruf selbst.
+4. Fertig – die Adresse steht oben im Worker (`https://platzbelegungsplan-easy.<dein-name>.workers.dev`). Jeder Push auf `main` deployt neu.
+
+### Optional: Vereins-PIN
+
+Worker → **Settings → Variables and Secrets → Add** → Typ *Secret*, Name `BUCHUNGS_PIN`, Wert z. B. `1234`.
+Die App fragt dann beim Buchen/Löschen nach dem PIN (wird auf dem Handy gemerkt).
+
 ## Lokal starten
 
 ```bash
 npm install
 npm run dev        # http://localhost:8788
 ```
-
-## Auf Cloudflare veröffentlichen
-
-Du brauchst einen (kostenlosen) Cloudflare-Account. Die kostenlosen Limits reichen für einen Verein locker.
-
-### 1. Datenbank einmalig anlegen
-
-```bash
-npm install
-npx wrangler login                 # öffnet den Browser zum Anmelden
-npm run db:create                  # gibt eine database_id aus
-```
-
-Die ausgegebene `database_id` in **`wrangler.toml`** eintragen, dann:
-
-```bash
-npm run db:migrate                 # legt die Tabelle an
-```
-
-### 2a. Automatisch bei jedem Push (empfohlen)
-
-In GitHub unter **Settings → Secrets and variables → Actions** zwei Secrets anlegen:
-
-| Secret | Woher |
-|---|---|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare Dashboard → *My Profile → API Tokens → Create Token* → Vorlage **„Edit Cloudflare Workers“** und zusätzlich die Rechte **Account · Cloudflare Pages · Edit** und **Account · D1 · Edit** |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Dashboard → rechte Seite bei *Workers & Pages* („Account ID“) |
-
-Danach deployt die GitHub Action (`.github/workflows/deploy.yml`) bei jedem Push auf `main`.
-Die App ist dann unter **https://platzbelegungsplan.pages.dev** erreichbar.
-
-### 2b. Oder einmalig von Hand
-
-```bash
-npm run deploy
-```
-
-### Optional: Vereins-PIN
-
-Damit nicht jeder buchen/löschen kann:
-
-```bash
-npx wrangler pages secret put BUCHUNGS_PIN --project-name platzbelegungsplan
-```
-
-Die App fragt dann beim Buchen nach dem PIN (wird auf dem Handy gemerkt).
