@@ -472,26 +472,17 @@ $("#delOne").onclick = () => del(false);
 $("#alsoBook").onclick = () => { detailDialog.close(); openBook(current.date, current.start, current.end); };
 $("#delSeries").onclick = () => del(true);
 
-// ---------- Daten sichern ----------
-const dataDialog = $("#dataDialog");
-const dataPin = () => $("#bPin").value || localStorage.getItem("pin") || "";
-const dataMsg = (m, err) => { const p = $("#bMsg"); p.textContent = m; p.className = err ? "error" : "okMsg"; p.hidden = false; };
-$("#dataBtn").onclick = () => {
-  $("#bPinRow").hidden = !state.pinRequired;
-  $("#bPin").value = localStorage.getItem("pin") || "";
-  $("#bMsg").hidden = true;
-  dataDialog.showModal();
-};
+// ---------- Daten sichern (nur Admin) ----------
 async function download(format) {
   try {
-    const r = await fetch(`/api/export?format=${format}`, { headers: authHeaders(dataPin()) });
-    if (!r.ok) return dataMsg((await r.json()).error || "Export fehlgeschlagen.", true);
+    const r = await fetch(`/api/export?format=${format}`, { headers: authHeaders() });
+    if (!r.ok) return adminMsg((await r.json()).error || "Export fehlgeschlagen.", true);
     const blob = await r.blob();
     const name = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1] || `platzbelegung.${format}`;
     const a = el("a", { href: URL.createObjectURL(blob), download: name });
     document.body.append(a); a.click(); a.remove();
-    dataMsg(`✅ ${name} wurde heruntergeladen.`);
-  } catch { dataMsg("Keine Verbindung.", true); }
+    adminMsg(`✅ ${name} wurde heruntergeladen.`);
+  } catch { adminMsg("Keine Verbindung.", true); }
 }
 $("#expJson").onclick = () => download("json");
 $("#expCsv").onclick = () => download("csv");

@@ -30,7 +30,7 @@ Man sieht im Kalender auf einen Blick, wer wann auf dem Platz ist.</p>
 - 🔁 **Wöchentlich wiederholen** mit Pflicht-Enddatum („bis wann“, max. 52 Wochen); Serie kann ab einem Termin gelöscht werden
 - ⚙️ **Admin-Bereich** (Passwort): Mannschaften anlegen, umbenennen, löschen und Backups einspielen
 - 🔒 **Optionaler Vereins-PIN** zum Buchen/Löschen
-- 💾 **Backup** direkt in der App: als JSON (zum Wiederherstellen) oder CSV (für Excel) herunterladen und wieder einspielen
+- 💾 **Backup** im Admin-Bereich: als JSON (zum Wiederherstellen) oder CSV (für Excel) herunterladen und wieder einspielen
 - ☁️ **Für alle gleich**: Buchungen liegen in einer Cloudflare-D1-Datenbank
 - 📱 Lässt sich als App auf den Startbildschirm legen
 
@@ -39,7 +39,7 @@ Man sieht im Kalender auf einen Blick, wer wann auf dem Platz ist.</p>
 Unten in der App auf **„⚙️ Admin“** tippen und mit dem Admin-Passwort anmelden. Dort kannst du:
 
 - Mannschaften **hinzufügen**, **umbenennen** (bestehende Buchungen werden mit umbenannt) und **löschen** (bereits gebuchte Termine bleiben stehen)
-- ein **Backup einspielen**
+- **Backups herunterladen** (JSON/CSV) und **einspielen**
 - jede Buchung ohne Vereins-PIN löschen
 
 **Passwort einrichten:** Das Passwort steht aus Sicherheitsgründen *nicht* im Code (das Repo ist öffentlich). Du legst es in Cloudflare als Secret an:
@@ -63,7 +63,7 @@ API:
 - `GET /api/bookings?from=YYYY-MM-DD&to=YYYY-MM-DD`
 - `POST /api/bookings` `{ date, start, end, team, type, note?, repeatWeeks? }`
 - `DELETE /api/bookings/:id` (mit `?series=1` alle folgenden Termine der Serie)
-- `GET /api/export` (JSON) bzw. `GET /api/export?format=csv`
+- `GET /api/export` (Admin; JSON) bzw. `GET /api/export?format=csv`
 - `POST /api/import` (Admin; JSON-Backup, `?mode=replace` ersetzt alles)
 - `GET /api/teams`, `POST /api/teams`, `PUT /api/teams/:id`, `DELETE /api/teams/:id` (Schreiben nur als Admin, Header `x-admin`)
 
@@ -91,10 +91,10 @@ Die Buchungen liegen in **Cloudflare D1**, einer echten SQLite-Datenbank. Sie bl
 
 Für den Umzug oder als zusätzliche Sicherheit gibt es drei Wege:
 
-1. **In der App** (am einfachsten): unten auf **„💾 Daten sichern / Backup“** tippen.
+1. **In der App** (am einfachsten): unten auf **„⚙️ Admin“** tippen und anmelden (Admin-Passwort).
    - *Backup (JSON)*: komplette Kopie inkl. Buchungszeitpunkt, damit die Reihenfolge „wer zuerst gebucht hat“ erhalten bleibt.
    - *Tabelle (CSV)*: zum Anschauen in Excel.
-   - *Backup einspielen* (im Admin-Bereich): JSON-Datei hochladen, entweder **hinzufügen** (Doppelte werden erkannt) oder **alles ersetzen**.
+   - *Backup einspielen*: JSON-Datei hochladen, entweder **hinzufügen** (Doppelte werden erkannt) oder **alles ersetzen**.
 2. **Per Kommandozeile** (komplette SQL-Kopie):
    ```bash
    npx wrangler d1 export platzbelegungsplan --remote --output=backup.sql

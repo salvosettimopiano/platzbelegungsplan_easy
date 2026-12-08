@@ -38,8 +38,7 @@
     <div id="calendar" class="calendar"></div>
     <div id="legend" class="legend"></div>
     <div class="footLinks">
-      <button id="dataBtn" class="linkBtn">💾 Daten sichern / Backup</button>
-      <button id="adminBtn" class="linkBtn">⚙️ Admin</button>
+      <button id="adminBtn" class="linkBtn">⚙️ Admin · Mannschaften & Backup</button>
     </div>
     <p class="hint">Tippe auf einen freien Platz <b>(+)</b>, um zu buchen. Tippe auf eine Buchung für Details. Doppelbuchungen sind möglich – die Nummer zeigt, wer zuerst gebucht hat.</p>
   </main>
@@ -103,24 +102,6 @@
     </div>
   </dialog>
 
-  <!-- Daten sichern -->
-  <dialog id="dataDialog" class="sheet">
-    <div class="sheetHead">
-      <h2>💾 Daten sichern</h2>
-      <button type="button" class="close" data-close aria-label="Schließen">✕</button>
-    </div>
-    <p class="muted">Alle Buchungen liegen dauerhaft in der Cloudflare-Datenbank. Hier kannst du zusätzlich eine Kopie herunterladen – z. B. um die App umzuziehen.</p>
-    <div class="row" id="bPinRow" hidden>
-      <label>Vereins-PIN<input type="password" id="bPin" inputmode="numeric" autocomplete="off" /></label>
-    </div>
-    <label class="fieldLabel">Herunterladen</label>
-    <div class="actions">
-      <button type="button" class="secondary" id="expJson">⬇️ Backup (JSON) – zum Wiederherstellen</button>
-      <button type="button" class="secondary" id="expCsv">⬇️ Tabelle (CSV) – für Excel</button>
-    </div>
-    <p id="bMsg" hidden></p>
-  </dialog>
-
   <!-- Admin -->
   <dialog id="adminDialog" class="sheet">
     <div class="sheetHead">
@@ -137,6 +118,12 @@
       <div class="teamRow add">
         <input type="text" id="aNew" maxlength="60" placeholder="Neue Mannschaft, z. B. U19" />
         <button type="button" class="mini add" id="aAddBtn">＋</button>
+      </div>
+      <label class="fieldLabel">💾 Daten sichern</label>
+      <p class="muted">Alle Buchungen liegen dauerhaft in der Cloudflare-Datenbank. Hier lädst du zusätzlich eine Kopie herunter, z. B. für einen Umzug.</p>
+      <div class="actions">
+        <button type="button" class="secondary" id="expJson">⬇️ Backup (JSON) – zum Wiederherstellen</button>
+        <button type="button" class="secondary" id="expCsv">⬇️ Tabelle (CSV) – für Excel</button>
       </div>
       <label class="fieldLabel">Backup einspielen</label>
       <div class="row"><input type="file" id="aFile" accept=".json,application/json" /></div>

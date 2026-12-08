@@ -217,7 +217,7 @@ export default {
         if (m === "GET") return listBookings(url, env);
         if (m === "POST") return (await pinError(request, env)) || createBooking(request, env);
       }
-      if (url.pathname === "/api/export" && m === "GET") return (await pinError(request, env)) || exportData(url, env);
+      if (url.pathname === "/api/export" && m === "GET") return (await adminError(request, env)) || exportData(url, env);
       if (url.pathname === "/api/import" && m === "POST") return (await adminError(request, env)) || importData(request, env);
 
       if (url.pathname === "/api/teams") {
