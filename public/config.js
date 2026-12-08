@@ -31,10 +31,10 @@ export const TYPES = [
   { id: "leistung",     label: "Leistungsvergleich", color: "#dc2626", icon: "🏆" },
 ];
 
-// Buchbare Zeiten
-// Montag–Freitag: 16–21 Uhr, Samstag/Sonntag: ganzer Tag
+// Buchbare Zeiten (jeden Tag ganztags buchbar)
+// Wer z. B. Mo–Fr nur 16–21 Uhr erlauben will: weekday auf 16:00/21:00 setzen.
 export const HOURS = {
-  weekday: { from: "16:00", to: "21:00" },
+  weekday: { from: "08:00", to: "22:00" },
   weekend: { from: "08:00", to: "22:00" },
 };
 

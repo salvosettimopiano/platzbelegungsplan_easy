@@ -255,8 +255,10 @@ function renderCalendar() {
   const lg = $("#legend");
   lg.replaceChildren(
     ...TYPES.map((t) => el("span", { innerHTML: `<i style="background:${t.color}"></i>${t.label}` })),
-    el("span", { innerHTML: `<i class="closedSwatch"></i>nicht buchbar` })
   );
+  // Graue Flächen nur erklären, wenn es welche gibt
+  if (document.querySelector("#calendar .closed"))
+    lg.append(el("span", { innerHTML: `<i class="closedSwatch"></i>geschlossen` }));
 }
 
 function setView(v) {
