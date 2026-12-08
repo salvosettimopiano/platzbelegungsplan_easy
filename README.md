@@ -29,6 +29,7 @@ Man sieht im Kalender auf einen Blick, wer wann auf dem Platz ist.</p>
 - 👥 **Doppelbuchungen erlaubt** – eine Nummer (①②③) zeigt, **wer zuerst gebucht hat**. Vor dem Buchen gibt es einen Hinweis, wenn schon jemand da ist.
 - 🔁 **Wöchentlich wiederholen** (z. B. Training jeden Dienstag für 12 Wochen); Serie kann ab einem Termin gelöscht werden
 - 🔒 **Optionaler Vereins-PIN** zum Buchen/Löschen
+- 💾 **Backup** direkt in der App: als JSON (zum Wiederherstellen) oder CSV (für Excel) herunterladen und wieder einspielen
 - ☁️ **Für alle gleich**: Buchungen liegen in einer Cloudflare-D1-Datenbank
 - 📱 Lässt sich als App auf den Startbildschirm legen
 
@@ -59,6 +60,8 @@ API:
 - `GET /api/bookings?from=YYYY-MM-DD&to=YYYY-MM-DD`
 - `POST /api/bookings` `{ date, start, end, team, type, note?, repeatWeeks? }`
 - `DELETE /api/bookings/:id` (mit `?series=1` alle folgenden Termine der Serie)
+- `GET /api/export` (JSON) bzw. `GET /api/export?format=csv`
+- `POST /api/import` (JSON-Backup; `?mode=replace` ersetzt alles, nur mit gesetztem PIN)
 
 ## Auf Cloudflare veröffentlichen (ohne Terminal)
 
@@ -77,6 +80,29 @@ API:
 
 Worker → **Settings → Variables and Secrets → Add** → Typ *Secret*, Name `BUCHUNGS_PIN`, Wert z. B. `1234`.
 Die App fragt dann beim Buchen/Löschen nach dem PIN (wird auf dem Handy gemerkt).
+
+## Daten sichern & umziehen
+
+Die Buchungen liegen in **Cloudflare D1**, einer echten SQLite-Datenbank. Sie bleibt bestehen, auch wenn die App neu deployt oder der Code geändert wird. Gelöscht wird sie nur, wenn du die Datenbank selbst im Dashboard löschst.
+
+Für den Umzug oder als zusätzliche Sicherheit gibt es drei Wege:
+
+1. **In der App** (am einfachsten): unten auf **„💾 Daten sichern / Backup“** tippen.
+   - *Backup (JSON)*: komplette Kopie inkl. Buchungszeitpunkt, damit die Reihenfolge „wer zuerst gebucht hat“ erhalten bleibt.
+   - *Tabelle (CSV)*: zum Anschauen in Excel.
+   - *Backup einspielen*: JSON-Datei hochladen, entweder **hinzufügen** (Doppelte werden erkannt) oder **alles ersetzen** (nur mit Vereins-PIN möglich).
+2. **Per Kommandozeile** (komplette SQL-Kopie):
+   ```bash
+   npx wrangler d1 export platzbelegungsplan --remote --output=backup.sql
+   # in eine andere/neue D1-Datenbank einspielen:
+   npx wrangler d1 execute <neue-datenbank> --remote --file=backup.sql
+   ```
+   `backup.sql` ist normales SQLite-SQL und funktioniert auch mit jeder anderen SQLite-Datenbank (`sqlite3 platz.db < backup.sql`).
+3. **Time Travel** von Cloudflare: D1 kann die Datenbank auf einen früheren Zeitpunkt zurücksetzen (`npx wrangler d1 time-travel restore platzbelegungsplan --timestamp=...`).
+
+**Umzug in ein anderes Cloudflare-Konto:** Backup (JSON) herunterladen → Repo im neuen Konto deployen → Vereins-PIN setzen → Backup mit „Alles ersetzen“ einspielen.
+
+> Tipp: Ab und zu (z. B. einmal im Monat) ein JSON-Backup herunterladen und ablegen.
 
 ## Lokal starten
 

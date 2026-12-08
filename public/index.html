@@ -37,6 +37,7 @@
     <div id="dayTitle" class="dayTitle"></div>
     <div id="calendar" class="calendar"></div>
     <div id="legend" class="legend"></div>
+    <button id="dataBtn" class="linkBtn">💾 Daten sichern / Backup</button>
     <p class="hint">Tippe auf einen freien Platz <b>(+)</b>, um zu buchen. Tippe auf eine Buchung für Details. Doppelbuchungen sind möglich – die Nummer zeigt, wer zuerst gebucht hat.</p>
   </main>
 
@@ -95,6 +96,33 @@
       <button type="button" class="danger" id="delOne">Buchung löschen</button>
       <button type="button" class="danger ghost" id="delSeries" hidden>Alle folgenden Termine löschen</button>
     </div>
+  </dialog>
+
+  <!-- Daten sichern -->
+  <dialog id="dataDialog" class="sheet">
+    <div class="sheetHead">
+      <h2>💾 Daten sichern</h2>
+      <button type="button" class="close" data-close aria-label="Schließen">✕</button>
+    </div>
+    <p class="muted">Alle Buchungen liegen dauerhaft in der Cloudflare-Datenbank. Hier kannst du zusätzlich eine Kopie herunterladen – z. B. um die App umzuziehen.</p>
+    <div class="row" id="bPinRow" hidden>
+      <label>Vereins-PIN<input type="password" id="bPin" inputmode="numeric" autocomplete="off" /></label>
+    </div>
+    <label class="fieldLabel">Herunterladen</label>
+    <div class="actions">
+      <button type="button" class="secondary" id="expJson">⬇️ Backup (JSON) – zum Wiederherstellen</button>
+      <button type="button" class="secondary" id="expCsv">⬇️ Tabelle (CSV) – für Excel</button>
+    </div>
+    <label class="fieldLabel">Backup einspielen</label>
+    <div class="row"><input type="file" id="bFile" accept=".json,application/json" /></div>
+    <div class="row">
+      <label>Wie?<select id="bMode">
+        <option value="merge">Hinzufügen (vorhandene bleiben)</option>
+        <option value="replace">Alles ersetzen</option>
+      </select></label>
+    </div>
+    <button type="button" class="primary" id="impBtn">⬆️ Einspielen</button>
+    <p id="bMsg" hidden></p>
   </dialog>
 
   <div id="toast" class="toast" hidden></div>

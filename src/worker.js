@@ -77,6 +77,67 @@ async function deleteBooking(id, url, env) {
   return json({ deleted: res.meta?.changes ?? 1 });
 }
 
+// ---------- Backup: Export / Import ----------
+const COLS = ["id", "date", "start", "end", "team", "type", "note", "series_id", "created_at"];
+
+async function exportData(url, env) {
+  const { results } = await env.DB.prepare(
+    `SELECT ${COLS.join(", ")} FROM bookings ORDER BY date, start, id`
+  ).all();
+  const stamp = new Date().toISOString().slice(0, 10);
+  if (url.searchParams.get("format") === "csv") {
+    const esc = (v) => (v == null ? "" : /[";\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const csv = "\uFEFF" + [COLS.join(";"), ...results.map((r) => COLS.map((c) => esc(r[c])).join(";"))].join("\r\n");
+    return new Response(csv, {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="platzbelegung-${stamp}.csv"`,
+      },
+    });
+  }
+  return new Response(JSON.stringify({ app: "platzbelegungsplan", version: 1, exported_at: new Date().toISOString(), bookings: results }, null, 2), {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "content-disposition": `attachment; filename="platzbelegung-backup-${stamp}.json"`,
+    },
+  });
+}
+
+async function importData(request, env) {
+  let data;
+  try { data = await request.json(); } catch { return json({ error: "Datei ist kein gültiges Backup (JSON)." }, 400); }
+  const list = Array.isArray(data) ? data : data?.bookings;
+  if (!Array.isArray(list)) return json({ error: "Im Backup wurden keine Buchungen gefunden." }, 400);
+  const mode = new URL(request.url).searchParams.get("mode") === "replace" ? "replace" : "merge";
+  if (mode === "replace" && !env.BUCHUNGS_PIN)
+    return json({ error: "Ersetzen ist nur möglich, wenn ein Vereins-PIN (BUCHUNGS_PIN) gesetzt ist." }, 403);
+
+  const rows = [], invalid = [];
+  for (const b of list) {
+    const err = validateBooking({ ...b, repeatWeeks: 1 }, { ignoreHours: true });
+    if (err) { invalid.push({ date: b?.date, team: b?.team, error: err }); continue; }
+    rows.push(b);
+  }
+
+  const stmts = [];
+  if (mode === "replace") stmts.push(env.DB.prepare("DELETE FROM bookings"));
+  let skipped = 0;
+  for (const b of rows) {
+    if (mode === "merge") {
+      const dup = await env.DB.prepare(
+        "SELECT 1 FROM bookings WHERE date=?1 AND start=?2 AND end=?3 AND team=?4 AND type=?5 LIMIT 1"
+      ).bind(b.date, b.start, b.end, b.team, b.type).first();
+      if (dup) { skipped++; continue; }
+    }
+    stmts.push(env.DB.prepare(
+      "INSERT INTO bookings (date, start, end, team, type, note, series_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, datetime('now')))"
+    ).bind(b.date, b.start, b.end, b.team, b.type, b.note ?? null, b.series_id ?? null, b.created_at ?? null));
+  }
+  // batch() läuft als eine Transaktion: entweder alles oder nichts
+  if (stmts.length) await env.DB.batch(stmts);
+  return json({ mode, imported: stmts.length - (mode === "replace" ? 1 : 0), skipped, invalid });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -90,6 +151,8 @@ export default {
         if (m === "GET") return listBookings(url, env);
         if (m === "POST") return pinError(request, env) || createBooking(request, env);
       }
+      if (url.pathname === "/api/export" && m === "GET") return pinError(request, env) || exportData(url, env);
+      if (url.pathname === "/api/import" && m === "POST") return pinError(request, env) || importData(request, env);
       const match = url.pathname.match(/^\/api\/bookings\/(\d+)$/);
       if (match && m === "DELETE") return pinError(request, env) || deleteBooking(Number(match[1]), url, env);
       return json({ error: "Nicht gefunden." }, 404);

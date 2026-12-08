@@ -56,6 +56,9 @@ async function load() {
   render();
 }
 const bookingsOn = (date) => state.bookings.filter((b) => b.date === date);
+// Reihenfolge: Buchungszeitpunkt, bei Gleichstand die ID
+const earlier_ = (a, b) => (a.created_at || "") < (b.created_at || "") || ((a.created_at || "") === (b.created_at || "") && a.id < b.id);
+const byOrder = (a, b) => (earlier_(a, b) ? -1 : earlier_(b, a) ? 1 : 0);
 const overlap = (a, b) => a.start < b.end && b.start < a.end;
 const bookedAt = (b) => {
   if (!b.created_at) return "";
@@ -65,10 +68,10 @@ const bookedAt = (b) => {
 
 // Doppelbuchungen: Reihenfolge (wer zuerst gebucht hat) und Spalten nebeneinander
 function layoutDay(list) {
-  const byId = [...list].sort((a, b) => a.id - b.id); // niedrigere ID = früher gebucht
+  const byId = [...list].sort(byOrder); // wer zuerst gebucht hat, steht vorne
   const info = new Map();
   for (const b of byId) {
-    const earlier = byId.filter((o) => o.id < b.id && overlap(o, b));
+    const earlier = byId.filter((o) => earlier_(o, b) && overlap(o, b));
     const used = new Set(earlier.map((o) => info.get(o.id).lane));
     let lane = 0;
     while (used.has(lane)) lane++;
@@ -205,7 +208,7 @@ function renderCalendar() {
       const L = lay.get(b.id);
       // Wochenansicht: Doppelbuchungen zusammengefasst (Erstbucher + "+N"), Tippen öffnet den Tag
       if (state.view === "week" && L.conflict) {
-        if (b.id !== Math.min(...L.group.map((o) => o.id))) continue; // nur einmal pro Gruppe
+        if (L.group.some((o) => earlier_(o, b))) continue; // nur einmal pro Gruppe
         const gs = Math.min(...L.group.map((o) => toMin(o.start)));
         const ge = Math.max(...L.group.map((o) => toMin(o.end)));
         const others = L.group.length - 1;
@@ -335,7 +338,7 @@ function openBook(date = state.selected, start, end) {
 function checkOverlap() {
   const w = $("#overlapWarn");
   const probe = { start: form.start.value, end: form.end.value };
-  const hits = bookingsOn(form.date.value).filter((b) => overlap(b, probe)).sort((a, b) => a.id - b.id);
+  const hits = bookingsOn(form.date.value).filter((b) => overlap(b, probe)).sort(byOrder);
   if (!hits.length) { w.hidden = true; return; }
   w.replaceChildren(
     el("b", { textContent: "⚠️ Zu dieser Zeit ist schon gebucht:" }),
@@ -406,8 +409,8 @@ function openDetail(b, L = layoutDay(bookingsOn(b.date)).get(b.id)) {
     L?.conflict
       ? el("div", { className: L.rank === 1 ? "order first" : "order" },
           el("b", { textContent: L.rank === 1 ? "🥇 Zuerst gebucht" : `Doppelbuchung – ${L.rank}. in der Reihenfolge` }),
-          ...[...L.before, b, ...bookingsOn(b.date).filter((o) => o.id > b.id && overlap(o, b))]
-            .sort((x, y) => x.id - y.id)
+          ...[...L.before, b, ...bookingsOn(b.date).filter((o) => earlier_(b, o) && overlap(o, b))]
+            .sort(byOrder)
             .map((o, i) => el("span", { className: o.id === b.id ? "me" : "",
               textContent: `${i + 1}. ${o.team} · ${o.start}–${o.end} · gebucht ${bookedAt(o)}` })))
       : null
@@ -439,6 +442,46 @@ async function del(series) {
 $("#delOne").onclick = () => del(false);
 $("#alsoBook").onclick = () => { detailDialog.close(); openBook(current.date, current.start, current.end); };
 $("#delSeries").onclick = () => del(true);
+
+// ---------- Daten sichern ----------
+const dataDialog = $("#dataDialog");
+const dataPin = () => $("#bPin").value || localStorage.getItem("pin") || "";
+const dataMsg = (m, err) => { const p = $("#bMsg"); p.textContent = m; p.className = err ? "error" : "okMsg"; p.hidden = false; };
+$("#dataBtn").onclick = () => {
+  $("#bPinRow").hidden = !state.pinRequired;
+  $("#bPin").value = localStorage.getItem("pin") || "";
+  $("#bMsg").hidden = true;
+  $("#bFile").value = "";
+  dataDialog.showModal();
+};
+async function download(format) {
+  try {
+    const r = await fetch(`/api/export?format=${format}`, { headers: { "x-pin": dataPin() } });
+    if (!r.ok) return dataMsg((await r.json()).error || "Export fehlgeschlagen.", true);
+    const blob = await r.blob();
+    const name = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1] || `platzbelegung.${format}`;
+    const a = el("a", { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a); a.click(); a.remove();
+    dataMsg(`✅ ${name} wurde heruntergeladen.`);
+  } catch { dataMsg("Keine Verbindung.", true); }
+}
+$("#expJson").onclick = () => download("json");
+$("#expCsv").onclick = () => download("csv");
+$("#impBtn").onclick = async () => {
+  const file = $("#bFile").files[0];
+  if (!file) return dataMsg("Bitte zuerst eine Backup-Datei (.json) auswählen.", true);
+  const mode = $("#bMode").value;
+  if (mode === "replace" && !confirm("Achtung: Alle aktuellen Buchungen werden durch das Backup ersetzt. Fortfahren?")) return;
+  try {
+    const r = await fetch(`/api/import?mode=${mode}`, {
+      method: "POST", headers: { "content-type": "application/json", "x-pin": dataPin() }, body: await file.text(),
+    });
+    const d = await r.json();
+    if (!r.ok) return dataMsg(d.error || "Import fehlgeschlagen.", true);
+    dataMsg(`✅ ${d.imported} Buchungen eingespielt` + (d.skipped ? `, ${d.skipped} waren schon vorhanden` : "") + (d.invalid?.length ? `, ${d.invalid.length} ungültig übersprungen` : "") + ".");
+    load();
+  } catch { dataMsg("Keine Verbindung.", true); }
+};
 
 // ---------- Allgemein ----------
 let toastTimer;

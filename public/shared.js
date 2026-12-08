@@ -26,18 +26,19 @@ export const isWeekend = (s) => {
 export const hoursFor = (s) => (isWeekend(s) ? HOURS.weekend : HOURS.weekday);
 
 // Prüft eine Buchung. Gibt eine Fehlermeldung zurück oder null.
-export function validateBooking(b) {
+export function validateBooking(b, { ignoreHours = false } = {}) {
   if (!b || typeof b !== "object") return "Ungültige Anfrage.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || "")) return "Ungültiges Datum.";
   if (!/^\d{2}:\d{2}$/.test(b.start || "") || !/^\d{2}:\d{2}$/.test(b.end || ""))
     return "Ungültige Uhrzeit.";
-  if (!TEAMS.includes(b.team)) return "Bitte eine Mannschaft wählen.";
+  if (ignoreHours ? !(typeof b.team === "string" && b.team.trim() && b.team.length <= 60) : !TEAMS.includes(b.team))
+    return "Bitte eine Mannschaft wählen.";
   if (!TYPES.some((t) => t.id === b.type)) return "Bitte eine Buchungsart wählen.";
   const { from, to } = hoursFor(b.date);
   const s = toMin(b.start), e = toMin(b.end);
   if (s % SLOT_MINUTES || e % SLOT_MINUTES) return "Uhrzeit passt nicht ins Raster.";
   if (e <= s) return "Ende muss nach dem Beginn liegen.";
-  if (s < toMin(from) || e > toMin(to))
+  if (!ignoreHours && (s < toMin(from) || e > toMin(to)))
     return `An diesem Tag kann nur zwischen ${from} und ${to} Uhr gebucht werden.`;
   if (b.note && String(b.note).length > 200) return "Notiz ist zu lang (max. 200 Zeichen).";
   const r = Number(b.repeatWeeks ?? 1);
