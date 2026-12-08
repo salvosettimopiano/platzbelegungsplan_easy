@@ -1,0 +1,16 @@
+{
+  "name": "platzbelegungsplan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Platzbelegungsplan für den Kunstrasenplatz – Cloudflare Pages + D1",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply platzbelegungsplan --local && wrangler pages dev",
+    "db:create": "wrangler d1 create platzbelegungsplan",
+    "db:migrate": "wrangler d1 migrations apply platzbelegungsplan --remote",
+    "deploy": "wrangler pages deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

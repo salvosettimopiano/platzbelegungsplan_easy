@@ -1,0 +1,485 @@
+import { PLATZ_NAME, TEAMS, TYPES, SLOT_MINUTES, MAX_REPEAT_WEEKS } from "./config.js";
+import { toMin, toTime, parseDate, addDays, isWeekend, hoursFor } from "./shared.js";
+
+// ---------- Hilfen ----------
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+};
+const TYPE = Object.fromEntries(TYPES.map((t) => [t.id, t]));
+const WD_SHORT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+const WD_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const mondayOf = (s) => addDays(s, -((parseDate(s).getUTCDay() + 6) % 7));
+const dayNum = (s) => parseDate(s).getUTCDate();
+const wd = (s) => parseDate(s).getUTCDay();
+const shortDate = (s) => `${dayNum(s)}.${parseDate(s).getUTCMonth() + 1}.`;
+const longDate = (s) => `${WD_LONG[wd(s)]}, ${dayNum(s)}. ${MONTHS[parseDate(s).getUTCMonth()]}`;
+const kw = (s) => {
+  const d = parseDate(s);
+  d.setUTCDate(d.getUTCDate() + 3 - ((d.getUTCDay() + 6) % 7));
+  const w1 = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((d - w1) / 864e5 - 3 + ((w1.getUTCDay() + 6) % 7)) / 7);
+};
+const hourLabel = (t) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : t);
+
+// ---------- Zustand ----------
+const today = localToday();
+const state = {
+  selected: today,
+  weekStart: mondayOf(today),
+  view: localStorage.getItem("view") || (window.innerWidth >= 760 ? "week" : "day"),
+  bookings: [],
+  pinRequired: false,
+};
+
+// ---------- Daten ----------
+async function load() {
+  const from = state.weekStart, to = addDays(from, 6);
+  try {
+    const r = await fetch(`/api/bookings?from=${from}&to=${to}`);
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Fehler beim Laden");
+    if (from !== state.weekStart) return; // inzwischen weitergeblättert
+    state.bookings = data.bookings;
+    state.pinRequired = data.pinRequired;
+  } catch (e) {
+    toast("⚠️ " + (e.message || "Keine Verbindung"));
+  }
+  render();
+}
+const bookingsOn = (date) => state.bookings.filter((b) => b.date === date);
+const overlap = (a, b) => a.start < b.end && b.start < a.end;
+const bookedAt = (b) => {
+  if (!b.created_at) return "";
+  const d = new Date(b.created_at.replace(" ", "T") + "Z");
+  return d.toLocaleString("de-DE", { day: "numeric", month: "numeric", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+
+// Doppelbuchungen: Reihenfolge (wer zuerst gebucht hat) und Spalten nebeneinander
+function layoutDay(list) {
+  const byId = [...list].sort((a, b) => a.id - b.id); // niedrigere ID = früher gebucht
+  const info = new Map();
+  for (const b of byId) {
+    const earlier = byId.filter((o) => o.id < b.id && overlap(o, b));
+    const used = new Set(earlier.map((o) => info.get(o.id).lane));
+    let lane = 0;
+    while (used.has(lane)) lane++;
+    info.set(b.id, { lane, rank: earlier.length + 1, conflict: false, before: earlier });
+  }
+  // Gruppen überlappender Buchungen -> gemeinsame Spaltenanzahl
+  const seen = new Set();
+  for (const b of byId) {
+    if (seen.has(b.id)) continue;
+    const group = [b], stack = [b];
+    seen.add(b.id);
+    while (stack.length) {
+      const x = stack.pop();
+      for (const o of byId)
+        if (!seen.has(o.id) && overlap(o, x)) { seen.add(o.id); group.push(o); stack.push(o); }
+    }
+    const lanes = Math.max(...group.map((g) => info.get(g.id).lane)) + 1;
+    for (const g of group) Object.assign(info.get(g.id), { lanes, group, conflict: group.length > 1 });
+  }
+  return info;
+}
+
+// ---------- Darstellung ----------
+function render() {
+  document.querySelectorAll(".viewSwitch button").forEach((b) =>
+    b.classList.toggle("active", b.dataset.view === state.view)
+  );
+  const ws = state.weekStart, we = addDays(ws, 6);
+  $("#weekLabel").textContent = `KW ${kw(ws)} · ${shortDate(ws)} – ${shortDate(we)}`;
+  $("#todayBtn small").hidden = mondayOf(today) === ws;
+  renderDayStrip();
+  renderCalendar();
+}
+
+function renderDayStrip() {
+  const strip = $("#dayStrip");
+  strip.replaceChildren();
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(state.weekStart, i);
+    const dots = el("span", { className: "dots" });
+    for (const b of bookingsOn(d).slice(0, 5))
+      dots.append(el("i", { style: `background:${TYPE[b.type]?.color}` }));
+    const btn = el(
+      "button",
+      {
+        className: "dayChip" +
+          (d === state.selected && state.view === "day" ? " sel" : "") +
+          (d === today ? " today" : "") +
+          (isWeekend(d) ? " we" : ""),
+        onclick: () => { state.selected = d; setView("day"); },
+      },
+      el("small", { textContent: WD_SHORT[wd(d)] }),
+      el("b", { textContent: dayNum(d) }),
+      dots
+    );
+    strip.append(btn);
+  }
+}
+
+function renderCalendar() {
+  const dates = state.view === "day"
+    ? [state.selected]
+    : Array.from({ length: 7 }, (_, i) => addDays(state.weekStart, i));
+
+  $("#dayTitle").textContent = state.view === "day"
+    ? `${longDate(state.selected)} · ${hoursFor(state.selected).from}–${hoursFor(state.selected).to} Uhr`
+    : "Wochenübersicht";
+
+  const start = Math.min(...dates.map((d) => toMin(hoursFor(d).from)));
+  const end = Math.max(...dates.map((d) => toMin(hoursFor(d).to)));
+  const slots = (end - start) / SLOT_MINUTES;
+  const cal = $("#calendar");
+  cal.className = "calendar " + state.view;
+  cal.style.setProperty("--slots", slots);
+  cal.style.setProperty("--cols", dates.length);
+  cal.replaceChildren();
+
+  // Kopfzeile (nur Wochenansicht)
+  if (state.view === "week") {
+    cal.append(el("div", { className: "corner" }));
+    for (const d of dates)
+      cal.append(
+        el("button", {
+          className: "colHead" + (d === today ? " today" : "") + (isWeekend(d) ? " we" : ""),
+          innerHTML: `<small>${WD_SHORT[wd(d)]}</small><b>${dayNum(d)}</b>`,
+          onclick: () => { state.selected = d; setView("day"); },
+        })
+      );
+  }
+
+  // Zeitspalte
+  const times = el("div", { className: "times" });
+  for (let m = start; m <= end; m += 60)
+    times.append(el("span", { textContent: hourLabel(toTime(m)), style: `top:calc(${(m - start) / SLOT_MINUTES} * var(--slot))` }));
+  cal.append(times);
+
+  // Tagesspalten
+  for (const d of dates) {
+    const col = el("div", { className: "col" + (d === today ? " today" : "") });
+    const { from, to } = hoursFor(d);
+    const f = toMin(from), t = toMin(to);
+    const pos = (a, b) => `top:calc(${(a - start) / SLOT_MINUTES} * var(--slot));height:calc(${(b - a) / SLOT_MINUTES} * var(--slot))`;
+
+    // Gesperrte Zeiten
+    if (f > start) col.append(el("div", { className: "closed", style: pos(start, f) }));
+    if (t < end) col.append(el("div", { className: "closed", style: pos(t, end) }));
+
+    // Stundenlinien
+    for (let m = start + 60; m < end; m += 60)
+      col.append(el("div", { className: "hourLine", style: `top:calc(${(m - start) / SLOT_MINUTES} * var(--slot))` }));
+
+    const list = bookingsOn(d);
+    const busy = (m) => list.some((b) => toMin(b.start) <= m && toMin(b.end) > m);
+
+    // Freie Slots
+    for (let m = f; m < t; m += SLOT_MINUTES) {
+      if (busy(m)) continue;
+      col.append(
+        el("button", {
+          className: "free",
+          style: pos(m, m + SLOT_MINUTES),
+          ariaLabel: `${toTime(m)} frei – buchen`,
+          innerHTML: state.view === "day" ? `<span>＋ ${toTime(m)}</span>` : "<span>＋</span>",
+          onclick: () => openBook(d, toTime(m)),
+        })
+      );
+    }
+
+    // Buchungen
+    const lay = layoutDay(list);
+    for (const b of list) {
+      const ty = TYPE[b.type] || { color: "#64748b", label: b.type, icon: "" };
+      const s = toMin(b.start), e = toMin(b.end);
+      const L = lay.get(b.id);
+      // Wochenansicht: Doppelbuchungen zusammengefasst (Erstbucher + "+N"), Tippen öffnet den Tag
+      if (state.view === "week" && L.conflict) {
+        if (b.id !== Math.min(...L.group.map((o) => o.id))) continue; // nur einmal pro Gruppe
+        const gs = Math.min(...L.group.map((o) => toMin(o.start)));
+        const ge = Math.max(...L.group.map((o) => toMin(o.end)));
+        const others = L.group.length - 1;
+        col.append(el("button", {
+          className: "booking double" + ((ge - gs) / SLOT_MINUTES < 2 ? " small" : ""),
+          style: `${pos(gs, ge)};--c:${ty.color}`,
+          onclick: () => { state.selected = d; setView("day"); },
+        }, el("b", {}, el("span", { className: "rank", textContent: L.rank }), b.team),
+           others ? el("span", { className: "more", textContent: `+${others}` }) : null));
+        continue;
+      }
+      const small = (e - s) / SLOT_MINUTES < 2;
+      col.append(
+        el(
+          "button",
+          {
+            className: "booking" + (small ? " small" : "") + (L.conflict ? " double" : "") + (L.rank > 1 ? " later" : ""),
+            style: `${pos(s, e)};--c:${ty.color};left:calc(${L.lane} * 100% / ${L.lanes} + 2px);right:auto;width:calc(100% / ${L.lanes} - 4px)`,
+            title: L.conflict ? `${L.rank}. Buchung` : "",
+            onclick: () => openDetail(b, L),
+          },
+          el("b", {}, L.conflict ? el("span", { className: "rank", textContent: L.rank }) : null, b.team),
+          el("span", { className: "bType", textContent: `${ty.icon} ${ty.label}` }),
+          el("span", { className: "bTime", textContent: `${b.start}–${b.end}` }),
+          b.note && state.view === "day" ? el("span", { className: "bNote", textContent: b.note }) : null
+        )
+      );
+    }
+    cal.append(col);
+  }
+
+  // Legende
+  const lg = $("#legend");
+  lg.replaceChildren(
+    ...TYPES.map((t) => el("span", { innerHTML: `<i style="background:${t.color}"></i>${t.label}` })),
+    el("span", { innerHTML: `<i class="closedSwatch"></i>nicht buchbar` })
+  );
+}
+
+function setView(v) {
+  state.view = v;
+  localStorage.setItem("view", v);
+  if (v === "day" && mondayOf(state.selected) !== state.weekStart) state.selected = state.weekStart;
+  render();
+}
+
+function goWeek(delta) {
+  state.weekStart = addDays(state.weekStart, delta * 7);
+  state.selected = mondayOf(today) === state.weekStart ? today : state.weekStart;
+  state.bookings = [];
+  render();
+  load();
+}
+
+// ---------- Buchen ----------
+const bookDialog = $("#bookDialog");
+const form = {
+  date: $("#fDate"), start: $("#fStart"), end: $("#fEnd"),
+  repeat: $("#fRepeat"), note: $("#fNote"), pin: $("#fPin"),
+};
+
+function buildFormStatics() {
+  const tc = $("#teamChips");
+  for (const t of TEAMS)
+    tc.append(el("label", { className: "chip" },
+      el("input", { type: "radio", name: "team", value: t, required: true }),
+      el("span", { textContent: t })));
+  const yc = $("#typeChips");
+  for (const t of TYPES)
+    yc.append(el("label", { className: "typeChip", style: `--c:${t.color}` },
+      el("input", { type: "radio", name: "type", value: t.id, required: true }),
+      el("span", { textContent: `${t.icon} ${t.label}` })));
+  form.repeat.append(el("option", { value: 1, textContent: "Nur einmal" }));
+  for (let i = 2; i <= MAX_REPEAT_WEEKS; i++)
+    form.repeat.append(el("option", { value: i, textContent: `Jede Woche, ${i}× (bis ${"…"})` }));
+}
+
+function updateRepeatLabels() {
+  const d = form.date.value;
+  if (!d) return;
+  [...form.repeat.options].forEach((o, i) => {
+    if (i === 0) return;
+    const n = Number(o.value);
+    o.textContent = `Jede Woche, ${n}× (bis ${shortDate(addDays(d, (n - 1) * 7))})`;
+  });
+}
+
+function fillTimes(keepStart, keepEnd) {
+  const d = form.date.value;
+  if (!d) return;
+  const { from, to } = hoursFor(d);
+  const f = toMin(from), t = toMin(to);
+  form.start.replaceChildren();
+  for (let m = f; m < t; m += SLOT_MINUTES) form.start.append(el("option", { value: toTime(m), textContent: toTime(m) }));
+  form.start.value = keepStart && toMin(keepStart) >= f && toMin(keepStart) < t ? keepStart : from;
+  fillEnd(keepEnd);
+}
+
+function fillEnd(keepEnd) {
+  const d = form.date.value;
+  const t = toMin(hoursFor(d).to);
+  const s = toMin(form.start.value);
+  form.end.replaceChildren();
+  for (let m = s + SLOT_MINUTES; m <= t; m += SLOT_MINUTES) form.end.append(el("option", { value: toTime(m), textContent: toTime(m) }));
+  // Vorschlag: 90 Minuten oder bis zur nächsten Buchung
+  const next = bookingsOn(d).map((b) => toMin(b.start)).filter((m) => m > s).sort((a, b) => a - b)[0];
+  const def = Math.min(s + 90, t, next ?? Infinity);
+  form.end.value = keepEnd && toMin(keepEnd) > s && toMin(keepEnd) <= t ? keepEnd : toTime(def);
+}
+
+function openBook(date = state.selected, start, end) {
+  $("#formError").hidden = true;
+  form.date.value = date;
+  fillTimes(start, end);
+  updateRepeatLabels();
+  form.repeat.value = "1";
+  form.note.value = "";
+  const lastTeam = localStorage.getItem("team");
+  document.querySelectorAll('input[name="team"]').forEach((i) => (i.checked = i.value === lastTeam));
+  document.querySelectorAll('input[name="type"]').forEach((i) => (i.checked = false));
+  $("#pinRow").hidden = !state.pinRequired;
+  form.pin.value = localStorage.getItem("pin") || "";
+  checkOverlap();
+  bookDialog.showModal();
+}
+
+function checkOverlap() {
+  const w = $("#overlapWarn");
+  const probe = { start: form.start.value, end: form.end.value };
+  const hits = bookingsOn(form.date.value).filter((b) => overlap(b, probe)).sort((a, b) => a.id - b.id);
+  if (!hits.length) { w.hidden = true; return; }
+  w.replaceChildren(
+    el("b", { textContent: "⚠️ Zu dieser Zeit ist schon gebucht:" }),
+    ...hits.map((b, i) => el("span", { textContent: `${i + 1}. ${b.team} (${b.start}–${b.end}, ${TYPE[b.type]?.label || b.type})` })),
+    el("span", { className: "muted", textContent: `Du kannst trotzdem buchen – du stehst dann an Stelle ${hits.length + 1}.` })
+  );
+  w.hidden = false;
+}
+form.date.addEventListener("change", () => { fillTimes(form.start.value, form.end.value); updateRepeatLabels(); checkOverlap(); });
+form.start.addEventListener("change", () => { fillEnd(form.end.value); checkOverlap(); });
+form.end.addEventListener("change", checkOverlap);
+
+$("#bookForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const showErr = (m) => { const p = $("#formError"); p.textContent = m; p.hidden = false; };
+  if (!fd.get("team")) return showErr("Bitte eine Mannschaft wählen.");
+  if (!fd.get("type")) return showErr("Bitte auswählen, was gebucht wird.");
+  const body = {
+    date: form.date.value, start: form.start.value, end: form.end.value,
+    team: fd.get("team"), type: fd.get("type"),
+    note: form.note.value.trim(), repeatWeeks: Number(form.repeat.value),
+  };
+  const btn = $("#submitBtn");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/bookings", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-pin": form.pin.value },
+      body: JSON.stringify(body),
+    });
+    const data = await r.json();
+    if (!r.ok) return showErr(data.error || "Buchen fehlgeschlagen.");
+    localStorage.setItem("team", body.team);
+    if (form.pin.value) localStorage.setItem("pin", form.pin.value);
+    bookDialog.close();
+    let msg = data.created.length > 1 ? `✅ ${data.created.length} Termine gebucht` : "✅ Gebucht";
+    if (data.overlaps?.length)
+      msg += ` · Achtung: ${data.overlaps.length === 1 && data.created.length === 1
+        ? `${data.overlaps[0].team} hat zuerst gebucht`
+        : `an ${data.overlaps.length} Tag(en) war schon jemand vor dir`}`;
+    toast(msg);
+    state.selected = body.date;
+    state.weekStart = mondayOf(body.date);
+    load();
+  } catch {
+    showErr("Keine Verbindung. Bitte nochmal versuchen.");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- Details / Löschen ----------
+const detailDialog = $("#detailDialog");
+let current = null;
+
+function openDetail(b, L = layoutDay(bookingsOn(b.date)).get(b.id)) {
+  current = b;
+  const ty = TYPE[b.type] || { label: b.type, color: "#64748b", icon: "" };
+  $("#dTeam").textContent = b.team;
+  $("#dBody").replaceChildren(...[
+    el("p", { className: "typeBadge", style: `--c:${ty.color}`, textContent: `${ty.icon} ${ty.label}` }),
+    el("p", { innerHTML: `📅 ${longDate(b.date)}` }),
+    el("p", { innerHTML: `🕒 ${b.start} – ${b.end} Uhr` }),
+    b.series_id ? el("p", { textContent: "🔁 Wöchentlicher Termin" }) : null,
+    b.note ? el("p", { textContent: `📝 ${b.note}` }) : null,
+    b.created_at ? el("p", { className: "muted", textContent: `Gebucht am ${bookedAt(b)}` }) : null,
+    L?.conflict
+      ? el("div", { className: L.rank === 1 ? "order first" : "order" },
+          el("b", { textContent: L.rank === 1 ? "🥇 Zuerst gebucht" : `Doppelbuchung – ${L.rank}. in der Reihenfolge` }),
+          ...[...L.before, b, ...bookingsOn(b.date).filter((o) => o.id > b.id && overlap(o, b))]
+            .sort((x, y) => x.id - y.id)
+            .map((o, i) => el("span", { className: o.id === b.id ? "me" : "",
+              textContent: `${i + 1}. ${o.team} · ${o.start}–${o.end} · gebucht ${bookedAt(o)}` })))
+      : null
+  ].filter(Boolean));
+  $("#delSeries").hidden = !b.series_id;
+  $("#dPinRow").hidden = !state.pinRequired;
+  $("#dPin").value = localStorage.getItem("pin") || "";
+  $("#dError").hidden = true;
+  detailDialog.showModal();
+}
+
+async function del(series) {
+  if (!current) return;
+  const q = series ? "?series=1" : "";
+  const label = series ? "diesen und alle folgenden Termine" : "diese Buchung";
+  if (!confirm(`Wirklich ${label} löschen?`)) return;
+  try {
+    const r = await fetch(`/api/bookings/${current.id}${q}`, { method: "DELETE", headers: { "x-pin": $("#dPin").value } });
+    const data = await r.json();
+    if (!r.ok) { const p = $("#dError"); p.textContent = data.error || "Löschen fehlgeschlagen."; p.hidden = false; return; }
+    if ($("#dPin").value) localStorage.setItem("pin", $("#dPin").value);
+    detailDialog.close();
+    toast(data.deleted > 1 ? `🗑️ ${data.deleted} Termine gelöscht` : "🗑️ Gelöscht");
+    load();
+  } catch {
+    toast("⚠️ Keine Verbindung");
+  }
+}
+$("#delOne").onclick = () => del(false);
+$("#alsoBook").onclick = () => { detailDialog.close(); openBook(current.date, current.start, current.end); };
+$("#delSeries").onclick = () => del(true);
+
+// ---------- Allgemein ----------
+let toastTimer;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 3500);
+}
+
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
+document.querySelectorAll("dialog").forEach((d) =>
+  d.addEventListener("click", (e) => { if (e.target === d) d.close(); })
+);
+document.querySelectorAll(".viewSwitch button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+$("#prevWeek").onclick = () => goWeek(-1);
+$("#nextWeek").onclick = () => goWeek(1);
+$("#todayBtn").onclick = () => { state.weekStart = mondayOf(today); state.selected = today; load(); render(); };
+$("#fab").onclick = () => openBook(state.view === "day" ? state.selected : (mondayOf(today) === state.weekStart ? today : state.weekStart));
+
+// Wischen zwischen Tagen / Wochen
+let touchX = null;
+$("main").addEventListener("touchstart", (e) => (touchX = e.touches[0].clientX), { passive: true });
+$("main").addEventListener("touchend", (e) => {
+  if (touchX == null) return;
+  const dx = e.changedTouches[0].clientX - touchX;
+  touchX = null;
+  if (Math.abs(dx) < 70) return;
+  const dir = dx < 0 ? 1 : -1;
+  if (state.view === "week") return goWeek(dir);
+  const next = addDays(state.selected, dir);
+  if (mondayOf(next) !== state.weekStart) { state.weekStart = mondayOf(next); state.selected = next; state.bookings = []; render(); load(); }
+  else { state.selected = next; render(); }
+});
+
+// Automatisch aktualisieren
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+setInterval(() => { if (!document.hidden) load(); }, 60_000);
+
+$("#platzName").textContent = PLATZ_NAME;
+buildFormStatics();
+render();
+load();

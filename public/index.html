@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#14532d" />
+  <title>Platzbelegungsplan</title>
+  <link rel="icon" type="image/svg+xml" href="logo.svg" />
+  <link rel="apple-touch-icon" href="logo.svg" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img class="logo" src="logo.svg" alt="" width="40" height="40" />
+      <div>
+        <h1>Platzbelegungsplan</h1>
+        <p id="platzName"></p>
+      </div>
+    </div>
+    <div class="viewSwitch" role="tablist">
+      <button data-view="day" role="tab">Tag</button>
+      <button data-view="week" role="tab">Woche</button>
+    </div>
+  </header>
+
+  <nav class="weekNav">
+    <button id="prevWeek" class="iconBtn" aria-label="Vorherige Woche">‹</button>
+    <button id="todayBtn" class="weekLabel"><span id="weekLabel"></span><small>Heute</small></button>
+    <button id="nextWeek" class="iconBtn" aria-label="Nächste Woche">›</button>
+  </nav>
+
+  <div id="dayStrip" class="dayStrip"></div>
+
+  <main>
+    <div id="dayTitle" class="dayTitle"></div>
+    <div id="calendar" class="calendar"></div>
+    <div id="legend" class="legend"></div>
+    <p class="hint">Tippe auf einen freien Platz <b>(+)</b>, um zu buchen. Tippe auf eine Buchung für Details. Doppelbuchungen sind möglich – die Nummer zeigt, wer zuerst gebucht hat.</p>
+  </main>
+
+  <button id="fab" class="fab">＋ Platz buchen</button>
+
+  <!-- Buchen -->
+  <dialog id="bookDialog" class="sheet">
+    <form id="bookForm" method="dialog">
+      <div class="sheetHead">
+        <h2>Platz buchen</h2>
+        <button type="button" class="close" data-close aria-label="Schließen">✕</button>
+      </div>
+
+      <label class="fieldLabel">Mannschaft</label>
+      <div id="teamChips" class="chips"></div>
+
+      <label class="fieldLabel">Was?</label>
+      <div id="typeChips" class="typeChips"></div>
+
+      <div class="row">
+        <label>Datum<input type="date" id="fDate" required /></label>
+      </div>
+      <div class="row two">
+        <label>Von<select id="fStart"></select></label>
+        <label>Bis<select id="fEnd"></select></label>
+      </div>
+      <div class="row">
+        <label>Wiederholen<select id="fRepeat"></select></label>
+      </div>
+      <div class="row">
+        <label>Notiz (optional)<input type="text" id="fNote" maxlength="200" placeholder="z. B. Gegner: SV Musterstadt" /></label>
+      </div>
+      <div class="row" id="pinRow" hidden>
+        <label>Vereins-PIN<input type="password" id="fPin" inputmode="numeric" autocomplete="off" /></label>
+      </div>
+
+      <div id="overlapWarn" class="warn" hidden></div>
+      <p id="formError" class="error" hidden></p>
+      <button type="submit" class="primary" id="submitBtn">Buchen</button>
+    </form>
+  </dialog>
+
+  <!-- Details -->
+  <dialog id="detailDialog" class="sheet">
+    <div class="sheetHead">
+      <h2 id="dTeam"></h2>
+      <button type="button" class="close" data-close aria-label="Schließen">✕</button>
+    </div>
+    <div id="dBody" class="details"></div>
+    <div class="row" id="dPinRow" hidden>
+      <label>Vereins-PIN<input type="password" id="dPin" inputmode="numeric" autocomplete="off" /></label>
+    </div>
+    <p id="dError" class="error" hidden></p>
+    <div class="actions">
+      <button type="button" class="secondary" id="alsoBook">＋ Zur gleichen Zeit auch buchen</button>
+      <button type="button" class="danger" id="delOne">Buchung löschen</button>
+      <button type="button" class="danger ghost" id="delSeries" hidden>Alle folgenden Termine löschen</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

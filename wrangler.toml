@@ -1,0 +1,14 @@
+# Cloudflare Pages Konfiguration
+name = "platzbelegungsplan"
+compatibility_date = "2026-11-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "platzbelegungsplan"
+# Nach `npx wrangler d1 create platzbelegungsplan` die ausgegebene ID hier eintragen:
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Optional: Vereins-PIN zum Buchen/Löschen (als Secret setzen, nicht hier eintragen):
+#   npx wrangler pages secret put BUCHUNGS_PIN --project-name platzbelegungsplan
