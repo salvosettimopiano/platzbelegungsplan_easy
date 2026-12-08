@@ -25,7 +25,7 @@ Man sieht im Kalender auf einen Blick, wer wann auf dem Platz ist.</p>
   | 🟩 Grün | Fördertraining |
   | 🟧 Orange | Freundschaftsspiel |
   | 🟥 Rot | Leistungsvergleich |
-- 🕓 **Buchbare Zeiten**: jeden Tag 8–22 Uhr im 30‑Minuten-Raster (anpassbar in `config.js`)
+- 🕓 **Buchbare Zeiten**: jeden Tag 8–22 Uhr im 15‑Minuten-Takt (anpassbar in `config.js`)
 - 👥 **Doppelbuchungen erlaubt** – eine Nummer (①②③) zeigt, **wer zuerst gebucht hat**. Vor dem Buchen gibt es einen Hinweis, wenn schon jemand da ist.
 - 🔁 **Wöchentlich wiederholen** mit Pflicht-Enddatum („bis wann“, max. 52 Wochen); Serie kann ab einem Termin gelöscht werden
 - ⚙️ **Admin-Bereich** (Passwort): Mannschaften anlegen, umbenennen, löschen und Backups einspielen

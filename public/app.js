@@ -8,6 +8,8 @@ const el = (tag, props = {}, ...kids) => {
   for (const k of kids) if (k != null) e.append(k);
   return e;
 };
+// Raster im Kalender (Darstellung); gebucht werden kann im SLOT_MINUTES-Takt
+const GRID = 30;
 const TYPE = Object.fromEntries(TYPES.map((t) => [t.id, t]));
 const WD_SHORT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const WD_LONG = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
@@ -153,7 +155,7 @@ function renderCalendar() {
 
   const start = Math.min(...dates.map((d) => toMin(hoursFor(d).from)));
   const end = Math.max(...dates.map((d) => toMin(hoursFor(d).to)));
-  const slots = (end - start) / SLOT_MINUTES;
+  const slots = (end - start) / GRID;
   const cal = $("#calendar");
   cal.className = "calendar " + state.view;
   cal.style.setProperty("--slots", slots);
@@ -176,7 +178,7 @@ function renderCalendar() {
   // Zeitspalte
   const times = el("div", { className: "times" });
   for (let m = start; m <= end; m += 60)
-    times.append(el("span", { textContent: hourLabel(toTime(m)), style: `top:calc(${(m - start) / SLOT_MINUTES} * var(--slot))` }));
+    times.append(el("span", { textContent: hourLabel(toTime(m)), style: `top:calc(${(m - start) / GRID} * var(--slot))` }));
   cal.append(times);
 
   // Tagesspalten
@@ -184,7 +186,7 @@ function renderCalendar() {
     const col = el("div", { className: "col" + (d === today ? " today" : "") });
     const { from, to } = hoursFor(d);
     const f = toMin(from), t = toMin(to);
-    const pos = (a, b) => `top:calc(${(a - start) / SLOT_MINUTES} * var(--slot));height:calc(${(b - a) / SLOT_MINUTES} * var(--slot))`;
+    const pos = (a, b) => `top:calc(${(a - start) / GRID} * var(--slot));height:calc(${(b - a) / GRID} * var(--slot))`;
 
     // Gesperrte Zeiten
     if (f > start) col.append(el("div", { className: "closed", style: pos(start, f) }));
@@ -192,21 +194,24 @@ function renderCalendar() {
 
     // Stundenlinien
     for (let m = start + 60; m < end; m += 60)
-      col.append(el("div", { className: "hourLine", style: `top:calc(${(m - start) / SLOT_MINUTES} * var(--slot))` }));
+      col.append(el("div", { className: "hourLine", style: `top:calc(${(m - start) / GRID} * var(--slot))` }));
 
     const list = bookingsOn(d);
     const busy = (m) => list.some((b) => toMin(b.start) <= m && toMin(b.end) > m);
 
     // Freie Slots
-    for (let m = f; m < t; m += SLOT_MINUTES) {
-      if (busy(m)) continue;
+    for (let m = f; m < t; m += GRID) {
+      // erste freie Startzeit innerhalb dieses Kästchens (z. B. 17:15)
+      let free = null;
+      for (let x = m; x < m + GRID; x += SLOT_MINUTES) if (!busy(x)) { free = x; break; }
+      if (free == null) continue;
       col.append(
         el("button", {
           className: "free",
-          style: pos(m, m + SLOT_MINUTES),
-          ariaLabel: `${toTime(m)} frei – buchen`,
-          innerHTML: state.view === "day" ? `<span>＋ ${toTime(m)}</span>` : "<span>＋</span>",
-          onclick: () => openBook(d, toTime(m)),
+          style: pos(free, m + GRID),
+          ariaLabel: `${toTime(free)} frei – buchen`,
+          innerHTML: state.view === "day" ? `<span>＋ ${toTime(free)}</span>` : "<span>＋</span>",
+          onclick: () => openBook(d, toTime(free)),
         })
       );
     }
@@ -224,14 +229,14 @@ function renderCalendar() {
         const ge = Math.max(...L.group.map((o) => toMin(o.end)));
         const others = L.group.length - 1;
         col.append(el("button", {
-          className: "booking double" + ((ge - gs) / SLOT_MINUTES < 2 ? " small" : ""),
+          className: "booking double" + ((ge - gs) / GRID < 2 ? " small" : ""),
           style: `${pos(gs, ge)};--c:${ty.color}`,
           onclick: () => { state.selected = d; setView("day"); },
         }, el("b", {}, el("span", { className: "rank", textContent: L.rank }), b.team),
            others ? el("span", { className: "more", textContent: `+${others}` }) : null));
         continue;
       }
-      const small = (e - s) / SLOT_MINUTES < 2;
+      const small = (e - s) / GRID < 2;
       col.append(
         el(
           "button",
@@ -351,7 +356,7 @@ function openBook(date = state.selected, start, end) {
   form.note.value = "";
   const lastTeam = localStorage.getItem("team");
   document.querySelectorAll('input[name="team"]').forEach((i) => (i.checked = i.value === lastTeam));
-  document.querySelectorAll('input[name="type"]').forEach((i) => (i.checked = false));
+  document.querySelectorAll('input[name="type"]').forEach((i) => (i.checked = i.value === TYPES[0].id)); // Standard: Training
   $("#pinRow").hidden = !state.pinRequired;
   form.pin.value = localStorage.getItem("pin") || "";
   checkOverlap();

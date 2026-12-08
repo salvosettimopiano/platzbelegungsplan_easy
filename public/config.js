@@ -23,7 +23,7 @@ export const TEAMS = [
   "Alte Herren",
 ];
 
-// Buchungsarten mit Farbe
+// Buchungsarten mit Farbe (die erste ist beim Buchen vorausgewählt)
 export const TYPES = [
   { id: "training",     label: "Training",           color: "#2563eb", icon: "⚽" },
   { id: "foerder",      label: "Fördertraining",     color: "#16a34a", icon: "⭐" },
@@ -38,8 +38,8 @@ export const HOURS = {
   weekend: { from: "08:00", to: "22:00" },
 };
 
-// Raster in Minuten (30 = halbe Stunden)
-export const SLOT_MINUTES = 30;
+// Raster in Minuten für Beginn/Ende einer Buchung (15 = Viertelstunden)
+export const SLOT_MINUTES = 15;
 
 // Wie viele Wochen eine Serie maximal laufen darf
 export const MAX_REPEAT_WEEKS = 52;
